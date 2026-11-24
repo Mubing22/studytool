@@ -2,7 +2,10 @@ import React, { useState, useEffect } from 'react';
 import './index.css';
 
 export default function App() {
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState('learn');
+  const [paths, setPaths] = useState([]);
+  const [currentPathId, setCurrentPathId] = useState(null);
+  const [inputValue, setInputValue] = useState('');
   const [apiProvider, setApiProvider] = useState('claude');
   const [apiKey, setApiKey] = useState('');
   const [savedApiKey, setSavedApiKey] = useState('');
@@ -13,39 +16,41 @@ export default function App() {
     if (saved) {
       setApiKey(saved);
       setSavedApiKey('***' + saved.slice(-4));
-    } else {
-      setApiKey('');
-      setSavedApiKey('');
     }
-  }, [apiProvider]);
+  }, []);
 
-  const handleSaveApiKey = () => {
-    if (apiKey.trim()) {
-      localStorage.setItem(`apiKey_${apiProvider}`, apiKey);
-      setSavedApiKey('***' + apiKey.slice(-4));
-      alert('API Key 已保存');
-      setApiKey('');
-    } else {
-      alert('请输入 API Key');
-    }
-  };
-
-  const handleGetStarted = () => {
+  const handleCreatePath = () => {
+    if (!inputValue.trim()) return;
     if (!savedApiKey) {
       alert('请先在设置中配置 API Key');
       setPage('settings');
       return;
     }
-    alert('功能即将上线！');
+
+    const newPath = {
+      id: Date.now(),
+      name: inputValue,
+      createdAt: new Date().toLocaleString(),
+    };
+
+    setPaths([newPath, ...paths]);
+    setCurrentPathId(newPath.id);
+    setInputValue('');
   };
 
-  // Settings page
+  const handleDeletePath = (id) => {
+    setPaths(paths.filter(p => p.id !== id));
+    if (currentPathId === id) {
+      setCurrentPathId(paths.length > 1 ? paths[0].id : null);
+    }
+  };
+
   if (page === 'settings') {
     return (
       <div style={styles.container}>
         <div style={styles.header}>
           <h1 style={styles.headerTitle}>设置</h1>
-          <button onClick={() => setPage('home')} style={styles.backButton}>
+          <button onClick={() => setPage('learn')} style={styles.backButton}>
             返回
           </button>
         </div>
@@ -82,7 +87,19 @@ export default function App() {
               )}
             </div>
 
-            <button onClick={handleSaveApiKey} style={styles.saveButton}>
+            <button 
+              onClick={() => {
+                if (apiKey.trim()) {
+                  localStorage.setItem(`apiKey_${apiProvider}`, apiKey);
+                  setSavedApiKey('***' + apiKey.slice(-4));
+                  alert('API Key 已保存');
+                  setApiKey('');
+                } else {
+                  alert('请输入 API Key');
+                }
+              }} 
+              style={styles.saveButton}
+            >
               保存
             </button>
           </div>
@@ -91,85 +108,99 @@ export default function App() {
     );
   }
 
-  // Help page
-  if (page === 'help') {
-    return (
-      <div style={styles.container}>
-        <div style={styles.header}>
-          <h1 style={styles.headerTitle}>帮助</h1>
-          <button onClick={() => setPage('home')} style={styles.backButton}>
-            返回
-          </button>
-        </div>
-
-        <div style={styles.content}>
-          <div style={styles.helpItem}>
-            <h3 style={styles.helpTitle}>什么是 StudyTool?</h3>
-            <p style={styles.helpText}>AI 驱动的学习工具，帮助您快速掌握任何主题。</p>
-          </div>
-
-          <div style={styles.helpItem}>
-            <h3 style={styles.helpTitle}>如何开始？</h3>
-            <p style={styles.helpText}>1. 在设置中配置 API Key</p>
-            <p style={styles.helpText}>2. 点击"开始学习"</p>
-            <p style={styles.helpText}>3. 输入学习主题</p>
-          </div>
-
-          <div style={styles.helpItem}>
-            <h3 style={styles.helpTitle}>支持的 AI 提供商</h3>
-            <p style={styles.helpText}>• Claude (Anthropic)</p>
-            <p style={styles.helpText}>• OpenAI (GPT-4)</p>
-            <p style={styles.helpText}>• DeepSeek</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Home page
+  // Learn page - main interface
   return (
-    <div style={styles.container}>
-      <div style={styles.header}>
-        <h1 style={styles.headerTitle}>StudyTool</h1>
-        <div style={styles.headerButtons}>
-          <button onClick={() => setPage('settings')} style={styles.headerButton}>
-            设置
-          </button>
-          <button onClick={() => setPage('help')} style={styles.headerButton}>
-            帮助
-          </button>
+    <div style={styles.learnContainer}>
+      {/* Left sidebar - path list */}
+      <div style={styles.sidebar}>
+        <div style={styles.sidebarHeader}>
+          <h2 style={styles.sidebarTitle}>学习项目</h2>
         </div>
+
+        <div style={styles.pathList}>
+          {paths.length === 0 ? (
+            <div style={styles.emptyHint}>暂无项目</div>
+          ) : (
+            paths.map(path => (
+              <div
+                key={path.id}
+                onClick={() => setCurrentPathId(path.id)}
+                style={{
+                  ...styles.pathItem,
+                  ...(currentPathId === path.id ? styles.pathItemActive : {}),
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (window.confirm(`删除"${path.name}"？`)) {
+                    handleDeletePath(path.id);
+                  }
+                }}
+              >
+                <div style={styles.pathName}>{path.name}</div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <button onClick={() => setPage('settings')} style={styles.settingsButton}>
+          ⚙️ 设置
+        </button>
       </div>
 
-      <div style={styles.content}>
-        <div style={styles.hero}>
-          <h2 style={styles.heroTitle}>AI 学习助手</h2>
-        </div>
+      {/* Main content area */}
+      <div style={styles.mainArea}>
+        {currentPathId === null ? (
+          <div style={styles.emptyState}>
+            <div style={styles.emptyStateContent}>
+              <h2 style={styles.emptyStateTitle}>你想学习什么？</h2>
+              <div style={styles.inputGroup}>
+                <input
+                  type="text"
+                  placeholder="比如：Python 基础、机器学习、Web 开发..."
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  onKeyPress={(e) => {
+                    if (e.key === 'Enter') {
+                      handleCreatePath();
+                    }
+                  }}
+                  style={styles.learningInput}
+                />
+                <button onClick={handleCreatePath} style={styles.submitButton}>
+                  开始
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={styles.learningContent}>
+            <div style={styles.learningHeader}>
+              <h2 style={styles.learningTitle}>
+                {paths.find(p => p.id === currentPathId)?.name}
+              </h2>
+            </div>
+            <div style={styles.learningBody}>
+              <div style={styles.placeholder}>知识树生成中...</div>
+            </div>
+          </div>
+        )}
+      </div>
 
-        <div style={styles.features}>
-          <div style={styles.featureItem}>
-            <div style={styles.featureIcon}>🌳</div>
-            <div style={styles.featureTitle}>知识树</div>
-          </div>
-          <div style={styles.featureItem}>
-            <div style={styles.featureIcon}>📚</div>
-            <div style={styles.featureTitle}>流式讲解</div>
-          </div>
-          <div style={styles.featureItem}>
-            <div style={styles.featureIcon}>⭐</div>
-            <div style={styles.featureTitle}>智能测试</div>
-          </div>
+      {/* Right sidebar - Q&A */}
+      <div style={styles.rightSidebar}>
+        <div style={styles.qaHeader}>
+          <h2 style={styles.qaTitle}>Q&A</h2>
         </div>
-
-        <button onClick={handleGetStarted} style={styles.ctaButton}>
-          开始学习
-        </button>
+        <div style={styles.qaArea}>
+          <div style={styles.qaPlaceholder}>暂无内容</div>
+        </div>
       </div>
     </div>
   );
 }
 
 const styles = {
+  // Main container
   container: {
     minHeight: '100vh',
     background: '#fff',
@@ -177,6 +208,14 @@ const styles = {
     flexDirection: 'column',
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   },
+  learnContainer: {
+    minHeight: '100vh',
+    background: '#fff',
+    display: 'flex',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  },
+
+  // Header & common
   header: {
     display: 'flex',
     justifyContent: 'space-between',
@@ -190,19 +229,6 @@ const styles = {
     margin: 0,
     color: '#000',
   },
-  headerButtons: {
-    display: 'flex',
-    gap: '1rem',
-  },
-  headerButton: {
-    fontSize: '0.875rem',
-    color: '#666',
-    cursor: 'pointer',
-    border: 'none',
-    background: 'transparent',
-    padding: '0.5rem 0',
-    transition: 'color 0.2s',
-  },
   backButton: {
     fontSize: '0.875rem',
     color: '#0066ff',
@@ -210,55 +236,15 @@ const styles = {
     border: 'none',
     background: 'transparent',
     padding: '0.5rem 1rem',
-    transition: 'opacity 0.2s',
   },
+
+  // Settings
   content: {
     flex: 1,
     maxWidth: '600px',
     margin: '0 auto',
     padding: '2rem 1.5rem',
     width: '100%',
-  },
-  hero: {
-    textAlign: 'center',
-    marginBottom: '3rem',
-  },
-  heroTitle: {
-    fontSize: '2rem',
-    fontWeight: '700',
-    margin: 0,
-    color: '#000',
-  },
-  features: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: '1rem',
-    marginBottom: '2rem',
-  },
-  featureItem: {
-    textAlign: 'center',
-    padding: '1rem',
-  },
-  featureIcon: {
-    fontSize: '2rem',
-    marginBottom: '0.5rem',
-  },
-  featureTitle: {
-    fontSize: '0.875rem',
-    color: '#666',
-    fontWeight: '500',
-  },
-  ctaButton: {
-    width: '100%',
-    padding: '1rem',
-    fontSize: '1rem',
-    fontWeight: '600',
-    color: '#fff',
-    background: '#000',
-    border: 'none',
-    borderRadius: '0.5rem',
-    cursor: 'pointer',
-    transition: 'opacity 0.2s',
   },
   settingsCard: {
     background: '#f9f9f9',
@@ -308,21 +294,173 @@ const styles = {
     border: 'none',
     borderRadius: '0.5rem',
     cursor: 'pointer',
-    transition: 'opacity 0.2s',
   },
-  helpItem: {
-    marginBottom: '2rem',
+
+  // Sidebar
+  sidebar: {
+    width: '250px',
+    borderRight: '1px solid #f0f0f0',
+    display: 'flex',
+    flexDirection: 'column',
+    background: '#fafafa',
   },
-  helpTitle: {
-    fontSize: '1rem',
+  sidebarHeader: {
+    padding: '1.5rem 1rem',
+    borderBottom: '1px solid #f0f0f0',
+  },
+  sidebarTitle: {
+    fontSize: '0.875rem',
     fontWeight: '600',
-    color: '#000',
-    margin: '0 0 0.5rem 0',
+    color: '#666',
+    margin: 0,
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
   },
-  helpText: {
+  pathList: {
+    flex: 1,
+    overflowY: 'auto',
+    padding: '0.5rem',
+  },
+  emptyHint: {
+    padding: '1rem',
+    fontSize: '0.75rem',
+    color: '#999',
+    textAlign: 'center',
+  },
+  pathItem: {
+    padding: '0.75rem 1rem',
+    marginBottom: '0.25rem',
+    borderRadius: '0.5rem',
+    cursor: 'pointer',
+    transition: 'all 0.2s',
+    background: 'transparent',
+    border: '1px solid transparent',
+  },
+  pathItemActive: {
+    background: '#fff',
+    border: '1px solid #e0e0e0',
+    fontWeight: '500',
+  },
+  pathName: {
+    fontSize: '0.875rem',
+    color: '#000',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  settingsButton: {
+    margin: '1rem 0.5rem 0.5rem 0.5rem',
+    padding: '0.75rem 1rem',
     fontSize: '0.875rem',
     color: '#666',
-    margin: '0.25rem 0',
-    lineHeight: '1.5',
+    background: '#fff',
+    border: '1px solid #e0e0e0',
+    borderRadius: '0.5rem',
+    cursor: 'pointer',
+    width: 'calc(100% - 1rem)',
+    boxSizing: 'border-box',
+  },
+
+  // Main area
+  mainArea: {
+    flex: 1,
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
+  },
+  emptyState: {
+    flex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '2rem',
+  },
+  emptyStateContent: {
+    textAlign: 'center',
+    maxWidth: '500px',
+  },
+  emptyStateTitle: {
+    fontSize: '2rem',
+    fontWeight: '700',
+    color: '#000',
+    margin: '0 0 2rem 0',
+  },
+  inputGroup: {
+    display: 'flex',
+    gap: '1rem',
+  },
+  learningInput: {
+    flex: 1,
+    padding: '0.875rem 1rem',
+    fontSize: '0.875rem',
+    border: '1px solid #e0e0e0',
+    borderRadius: '0.5rem',
+    boxSizing: 'border-box',
+  },
+  submitButton: {
+    padding: '0.875rem 1.5rem',
+    fontSize: '0.875rem',
+    fontWeight: '600',
+    color: '#fff',
+    background: '#000',
+    border: 'none',
+    borderRadius: '0.5rem',
+    cursor: 'pointer',
+  },
+  learningContent: {
+    flex: 1,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  learningHeader: {
+    padding: '1.5rem',
+    borderBottom: '1px solid #f0f0f0',
+  },
+  learningTitle: {
+    fontSize: '1.5rem',
+    fontWeight: '600',
+    color: '#000',
+    margin: 0,
+  },
+  learningBody: {
+    flex: 1,
+    padding: '2rem',
+    overflow: 'auto',
+  },
+  placeholder: {
+    fontSize: '1rem',
+    color: '#999',
+  },
+
+  // Right sidebar
+  rightSidebar: {
+    width: '300px',
+    borderLeft: '1px solid #f0f0f0',
+    display: 'flex',
+    flexDirection: 'column',
+    background: '#fafafa',
+  },
+  qaHeader: {
+    padding: '1.5rem 1rem',
+    borderBottom: '1px solid #f0f0f0',
+  },
+  qaTitle: {
+    fontSize: '0.875rem',
+    fontWeight: '600',
+    color: '#666',
+    margin: 0,
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
+  },
+  qaArea: {
+    flex: 1,
+    padding: '1rem',
+    overflowY: 'auto',
+  },
+  qaPlaceholder: {
+    fontSize: '0.75rem',
+    color: '#999',
+    textAlign: 'center',
+    paddingTop: '2rem',
   },
 };
