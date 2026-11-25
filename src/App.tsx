@@ -1,466 +1,249 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import type { MotionStyle } from 'framer-motion';
 import './index.css';
+import { generateTree, getConfig } from './lib/ai';
+import type { Msg } from './lib/ai';
+import { findNode, loadPaths, savePaths } from './lib/store';
+import type { LessonState, Note, Path, UnderlineColor } from './lib/store';
+import TreeView from './components/TreeView';
+import Lesson from './components/Lesson';
+import type { Anchor } from './components/Lesson';
+import QAPanel from './components/QAPanel';
+import Quiz from './components/Quiz';
+import Settings from './components/Settings';
+import { IconGear, IconPlus, IconSidebar } from './components/Icons';
+
+interface QA { quote: string; context: string; anchor: Anchor; conversationId?: string }
 
 export default function App() {
-  const [page, setPage] = useState('learn');
-  const [paths, setPaths] = useState([]);
-  const [currentPathId, setCurrentPathId] = useState(null);
-  const [inputValue, setInputValue] = useState('');
-  const [apiProvider, setApiProvider] = useState('claude');
-  const [apiKey, setApiKey] = useState('');
-  const [savedApiKey, setSavedApiKey] = useState('');
+  const [page, setPage] = useState<'main' | 'settings'>('main');
+  const [paths, setPaths] = useState<Path[]>(loadPaths);
+  const [curId, setCurId] = useState<string | null>(null);
+  const [nodeId, setNodeId] = useState<string | null>(null);
+  const [topic, setTopic] = useState('');
+  const [qa, setQa] = useState<QA | null>(null);
+  const [quiz, setQuiz] = useState<string | null>(null);
+  const [sideOpen, setSideOpen] = useState(true);
 
-  // Load saved API key on mount
-  useEffect(() => {
-    const saved = localStorage.getItem(`apiKey_${apiProvider}`);
-    if (saved) {
-      setApiKey(saved);
-      setSavedApiKey('***' + saved.slice(-4));
-    }
-  }, []);
+  useEffect(() => savePaths(paths), [paths]);
 
-  const handleCreatePath = () => {
-    if (!inputValue.trim()) return;
-    if (!savedApiKey) {
-      alert('请先在设置中配置 API Key');
+  const cur = paths.find((p) => p.id === curId) || null;
+  const node = cur?.tree && nodeId ? findNode(cur.tree, nodeId) : null;
+  const inLesson = !!node;
+
+  const patch = (id: string, v: Partial<Path>) =>
+    setPaths((ps) => ps.map((p) => (p.id === id ? { ...p, ...v } : p)));
+
+  const create = async () => {
+    const t = topic.trim();
+    if (!t) return;
+    if (!getConfig()) {
       setPage('settings');
       return;
     }
-
-    const newPath = {
-      id: Date.now(),
-      name: inputValue,
-      createdAt: new Date().toLocaleString(),
-    };
-
-    setPaths([newPath, ...paths]);
-    setCurrentPathId(newPath.id);
-    setInputValue('');
-  };
-
-  const handleDeletePath = (id) => {
-    setPaths(paths.filter(p => p.id !== id));
-    if (currentPathId === id) {
-      setCurrentPathId(paths.length > 1 ? paths[0].id : null);
+    const id = Date.now().toString();
+    setPaths((ps) => [{ id, title: t, status: 'loading', stars: {} }, ...ps]);
+    setCurId(id);
+    setNodeId(null);
+    setTopic('');
+    try {
+      const tree = await generateTree(t);
+      patch(id, { tree, status: 'ready' });
+    } catch (e) {
+      patch(id, { status: 'error', error: e instanceof Error ? e.message : String(e) });
     }
   };
 
-  if (page === 'settings') {
-    return (
-      <div style={styles.container}>
-        <div style={styles.header}>
-          <h1 style={styles.headerTitle}>设置</h1>
-          <button onClick={() => setPage('learn')} style={styles.backButton}>
-            返回
-          </button>
-        </div>
+  const remove = (id: string) => {
+    setPaths((ps) => ps.filter((p) => p.id !== id));
+    if (curId === id) { setCurId(null); setNodeId(null); setQa(null); }
+  };
 
-        <div style={styles.content}>
-          <div style={styles.settingsCard}>
-            <div style={styles.settingGroup}>
-              <label style={styles.label}>AI 提供商</label>
-              <select
-                value={apiProvider}
-                onChange={(e) => {
-                  setApiProvider(e.target.value);
-                  setApiKey('');
-                }}
-                style={styles.select}
-              >
-                <option value="claude">Claude</option>
-                <option value="openai">OpenAI</option>
-                <option value="deepseek">DeepSeek</option>
-              </select>
-            </div>
+  // 以下操作都作用于当前学习项目 cur 的当前节点 nodeId
+  const updateCur = (fn: (p: Path) => Partial<Path>) =>
+    curId && setPaths((ps) => ps.map((p) => (p.id === curId ? { ...p, ...fn(p) } : p)));
 
-            <div style={styles.settingGroup}>
-              <label style={styles.label}>API Key</label>
-              <input
-                type="password"
-                placeholder="输入您的 API Key"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                style={styles.input}
-              />
-              {savedApiKey && (
-                <div style={styles.hint}>已保存的 Key: {savedApiKey}</div>
-              )}
-            </div>
+  const setNotes = (fn: (list: Note[]) => Note[]) =>
+    nodeId && updateCur((p) => ({ notes: { ...(p.notes || {}), [nodeId]: fn(p.notes?.[nodeId] || []) } }));
 
-            <button 
-              onClick={() => {
-                if (apiKey.trim()) {
-                  localStorage.setItem(`apiKey_${apiProvider}`, apiKey);
-                  setSavedApiKey('***' + apiKey.slice(-4));
-                  alert('API Key 已保存');
-                  setApiKey('');
-                } else {
-                  alert('请输入 API Key');
-                }
-              }} 
-              style={styles.saveButton}
-            >
-              保存
-            </button>
-          </div>
-        </div>
+  const saveLesson = (st: LessonState) =>
+    nodeId && updateCur((p) => ({ lessons: { ...(p.lessons || {}), [nodeId]: st } }));
+
+  const notes = nodeId ? cur?.notes?.[nodeId] : undefined;
+  const qaNote = notes?.find((note) => note.id === qa?.conversationId);
+
+  const openQa = (quote: string, context: string, anchor: Anchor, note?: Note) => {
+    const conversation = note?.type === 'underline' ? note : notes?.find((item) =>
+      item.type === 'underline' && item.start === anchor.start && item.end === anchor.end);
+    setQa({ quote, context, anchor, conversationId: conversation?.id });
+  };
+
+  const saveQa = (msgs: Msg[], underlineColor: UnderlineColor) => {
+    if (!qa || !msgs.length) return;
+    const annotation = { type: 'underline' as const, color: underlineColor, underlineColor, msgs };
+    const id = qa.conversationId || crypto.randomUUID();
+    setNotes((list) => qa.conversationId
+      ? list.map((item) => item.id === id ? { ...item, ...annotation } : item)
+      : [...list, { ...qa.anchor, id, quote: qa.quote, ...annotation }]);
+    setQa(null);
+  };
+
+  if (page === 'settings') return <Settings onBack={() => setPage('main')} />;
+
+  const tree = cur?.status === 'ready' ? cur.tree : undefined;
+  const backToTree = () => { setNodeId(null); setQa(null); setQuiz(null); };
+
+  const treePane = (compact: boolean) =>
+    tree && (
+      <div style={compact ? s.thumb : s.full}>
+        <TreeView
+          tree={tree}
+          stars={cur!.stars}
+          selectedId={compact ? nodeId : null}
+          compact={compact}
+          onSelect={(n) => { setNodeId(n.id); setQa(null); }}
+        />
       </div>
     );
-  }
 
-  // Learn page - main interface
   return (
-    <div style={styles.learnContainer}>
-      {/* Left sidebar - path list */}
-      <div style={styles.sidebar}>
-        <div style={styles.sidebarHeader}>
-          <h2 style={styles.sidebarTitle}>学习项目</h2>
-        </div>
-
-        <div style={styles.pathList}>
-          {paths.length === 0 ? (
-            <div style={styles.emptyHint}>暂无项目</div>
+    <div style={s.app}>
+      {sideOpen ? (
+        <aside style={{ ...s.side, width: inLesson ? 280 : 232 }}>
+          {inLesson ? (
+            <div key="thumb" style={s.col}>
+              <div style={s.row}>
+                <button type="button" className="icon-btn" style={s.back} onClick={backToTree}>← 全部关卡</button>
+                <button className="icon-btn" title="收起侧栏" onClick={() => setSideOpen(false)}><IconSidebar /></button>
+              </div>
+              {treePane(true)}
+            </div>
           ) : (
-            paths.map(path => (
-              <div
-                key={path.id}
-                onClick={() => setCurrentPathId(path.id)}
-                style={{
-                  ...styles.pathItem,
-                  ...(currentPathId === path.id ? styles.pathItemActive : {}),
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  if (window.confirm(`删除"${path.name}"？`)) {
-                    handleDeletePath(path.id);
-                  }
-                }}
-              >
-                <div style={styles.pathName}>{path.name}</div>
+            <div key="list" style={s.col}>
+              <div style={s.row}>
+                <button className="icon-btn" title="收起侧栏" onClick={() => setSideOpen(false)}><IconSidebar /></button>
+                <button className="icon-btn" title="新的学习" onClick={() => { setCurId(null); setNodeId(null); }}><IconPlus /></button>
               </div>
-            ))
+              <div style={s.list}>
+                {paths.map((p) => (
+                  <div
+                    key={p.id}
+                    style={{ ...s.item, ...(p.id === curId ? s.itemOn : {}) }}
+                    onClick={() => { setCurId(p.id); setNodeId(null); }}
+                    onContextMenu={(e) => { e.preventDefault(); if (window.confirm('删除“' + p.title + '”？')) remove(p.id); }}
+                  >
+                    {p.id === curId && <motion.span layoutId="active-pill" transition={{ type: 'spring', stiffness: 260, damping: 32 }} style={s.pill} />}
+                    <span style={s.itemText}>{p.title}</span>
+                  </div>
+                ))}
+              </div>
+              <div style={s.row}>
+                <button className="icon-btn" title="设置" onClick={() => setPage('settings')}><IconGear /></button>
+              </div>
+            </div>
           )}
-        </div>
-
-        <button onClick={() => setPage('settings')} style={styles.settingsButton}>
-          ⚙️ 设置
+        </aside>
+      ) : (
+        <button className="icon-btn" style={s.float} title="展开侧栏" onClick={() => setSideOpen(true)}>
+          <IconSidebar />
         </button>
-      </div>
+      )}
 
-      {/* Main content area */}
-      <div style={styles.mainArea}>
-        {currentPathId === null ? (
-          <div style={styles.emptyState}>
-            <div style={styles.emptyStateContent}>
-              <h2 style={styles.emptyStateTitle}>你想学习什么？</h2>
-              <div style={styles.inputGroup}>
-                <input
-                  type="text"
-                  placeholder="比如：Python 基础、机器学习、Web 开发..."
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter') {
-                      handleCreatePath();
-                    }
-                  }}
-                  style={styles.learningInput}
-                />
-                <button onClick={handleCreatePath} style={styles.submitButton}>
-                  开始
-                </button>
-              </div>
+      <main style={s.main}>
+        {!cur ? (
+          <div style={s.center}>
+            <h1 style={s.h1}>你想学习什么？</h1>
+            <div style={s.inputWrap}>
+              <textarea
+                style={s.input}
+                rows={2}
+                value={topic}
+                autoFocus
+                onChange={(e) => setTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); create(); }
+                }}
+              />
+              <button style={{ ...s.send, opacity: topic.trim() ? 1 : 0.3 }} disabled={!topic.trim()} onClick={create}>↑</button>
             </div>
           </div>
+        ) : cur.status === 'loading' ? (
+          <div style={s.center}><span style={s.muted}>正在生成关卡…</span></div>
+        ) : cur.status === 'error' || !tree ? (
+          <div style={s.center}>
+            <p style={{ color: '#d33', maxWidth: 480, wordBreak: 'break-all' }}>{cur.error || '生成失败'}</p>
+            <button style={s.link} onClick={() => remove(cur.id)}>删除并重试</button>
+          </div>
+        ) : node ? (
+          <motion.div key={node.id} style={s.lesson} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3, delay: 0.1 }}>
+            <Lesson
+              node={node}
+              topic={cur.title}
+              state={cur.lessons?.[node.id]}
+              notes={notes || []}
+              onState={saveLesson}
+              onAsk={openQa}
+              onAddNote={(note) => setNotes((list) => [...list, note])}
+              onUpdateNote={(id, v) => setNotes((l) => l.map((n) => (n.id === id ? { ...n, ...v } : n)))}
+              onDeleteNote={(id) => {
+                setNotes((l) => l.filter((n) => n.id !== id));
+                if (qa?.conversationId === id) setQa(null);
+              }}
+              onQuiz={(context) => setQuiz(context)}
+            />
+          </motion.div>
         ) : (
-          <div style={styles.learningContent}>
-            <div style={styles.learningHeader}>
-              <h2 style={styles.learningTitle}>
-                {paths.find(p => p.id === currentPathId)?.name}
-              </h2>
-            </div>
-            <div style={styles.learningBody}>
-              <div style={styles.placeholder}>知识树生成中...</div>
-            </div>
-          </div>
+          treePane(false)
         )}
-      </div>
+      </main>
 
-      {/* Right sidebar - Q&A */}
-      <div style={styles.rightSidebar}>
-        <div style={styles.qaHeader}>
-          <h2 style={styles.qaTitle}>Q&A</h2>
-        </div>
-        <div style={styles.qaArea}>
-          <div style={styles.qaPlaceholder}>暂无内容</div>
-        </div>
-      </div>
+      <AnimatePresence>
+        {qa && inLesson && (
+          <motion.div key="qa" style={s.qa} initial={{ width: 0 }} animate={{ width: 340 }} exit={{ width: 0 }} transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}>
+            <QAPanel key={qa.conversationId || [qa.anchor.start, qa.anchor.end].join('-')} quote={qa.quote}
+              context={qa.context} initial={qaNote?.msgs} initialColor={qaNote?.underlineColor ?? 'black'}
+              onSave={saveQa} onClose={() => setQa(null)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {quiz !== null && cur && node && (
+        <Quiz
+          topic={cur.title}
+          title={node.title}
+          context={quiz}
+          best={cur.stars[node.id] || 0}
+          onPass={(n) => updateCur((p) => ({ stars: { ...p.stars, [node.id]: Math.max(p.stars[node.id] || 0, n) } }))}
+          onClose={() => setQuiz(null)}
+        />
+      )}
     </div>
   );
 }
 
-const styles = {
-  // Main container
-  container: {
-    minHeight: '100vh',
-    background: '#fff',
-    display: 'flex',
-    flexDirection: 'column',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-  },
-  learnContainer: {
-    minHeight: '100vh',
-    background: '#fff',
-    display: 'flex',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-  },
-
-  // Header & common
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '1.5rem',
-    borderBottom: '1px solid #f0f0f0',
-  },
-  headerTitle: {
-    fontSize: '1.5rem',
-    fontWeight: '600',
-    margin: 0,
-    color: '#000',
-  },
-  backButton: {
-    fontSize: '0.875rem',
-    color: '#0066ff',
-    cursor: 'pointer',
-    border: 'none',
-    background: 'transparent',
-    padding: '0.5rem 1rem',
-  },
-
-  // Settings
-  content: {
-    flex: 1,
-    maxWidth: '600px',
-    margin: '0 auto',
-    padding: '2rem 1.5rem',
-    width: '100%',
-  },
-  settingsCard: {
-    background: '#f9f9f9',
-    borderRadius: '0.5rem',
-    padding: '1.5rem',
-  },
-  settingGroup: {
-    marginBottom: '1.5rem',
-  },
-  label: {
-    display: 'block',
-    fontSize: '0.875rem',
-    fontWeight: '600',
-    marginBottom: '0.5rem',
-    color: '#000',
-  },
-  select: {
-    width: '100%',
-    padding: '0.75rem',
-    fontSize: '0.875rem',
-    border: '1px solid #e0e0e0',
-    borderRadius: '0.5rem',
-    background: '#fff',
-    cursor: 'pointer',
-    boxSizing: 'border-box',
-  },
-  input: {
-    width: '100%',
-    padding: '0.75rem',
-    fontSize: '0.875rem',
-    border: '1px solid #e0e0e0',
-    borderRadius: '0.5rem',
-    boxSizing: 'border-box',
-  },
-  hint: {
-    fontSize: '0.75rem',
-    color: '#999',
-    marginTop: '0.5rem',
-  },
-  saveButton: {
-    width: '100%',
-    padding: '0.75rem',
-    fontSize: '0.875rem',
-    fontWeight: '600',
-    color: '#fff',
-    background: '#000',
-    border: 'none',
-    borderRadius: '0.5rem',
-    cursor: 'pointer',
-  },
-
-  // Sidebar
-  sidebar: {
-    width: '250px',
-    borderRight: '1px solid #f0f0f0',
-    display: 'flex',
-    flexDirection: 'column',
-    background: '#fafafa',
-  },
-  sidebarHeader: {
-    padding: '1.5rem 1rem',
-    borderBottom: '1px solid #f0f0f0',
-  },
-  sidebarTitle: {
-    fontSize: '0.875rem',
-    fontWeight: '600',
-    color: '#666',
-    margin: 0,
-    textTransform: 'uppercase',
-    letterSpacing: '0.5px',
-  },
-  pathList: {
-    flex: 1,
-    overflowY: 'auto',
-    padding: '0.5rem',
-  },
-  emptyHint: {
-    padding: '1rem',
-    fontSize: '0.75rem',
-    color: '#999',
-    textAlign: 'center',
-  },
-  pathItem: {
-    padding: '0.75rem 1rem',
-    marginBottom: '0.25rem',
-    borderRadius: '0.5rem',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    background: 'transparent',
-    border: '1px solid transparent',
-  },
-  pathItemActive: {
-    background: '#fff',
-    border: '1px solid #e0e0e0',
-    fontWeight: '500',
-  },
-  pathName: {
-    fontSize: '0.875rem',
-    color: '#000',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  settingsButton: {
-    margin: '1rem 0.5rem 0.5rem 0.5rem',
-    padding: '0.75rem 1rem',
-    fontSize: '0.875rem',
-    color: '#666',
-    background: '#fff',
-    border: '1px solid #e0e0e0',
-    borderRadius: '0.5rem',
-    cursor: 'pointer',
-    width: 'calc(100% - 1rem)',
-    boxSizing: 'border-box',
-  },
-
-  // Main area
-  mainArea: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-  },
-  emptyState: {
-    flex: 1,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '2rem',
-  },
-  emptyStateContent: {
-    textAlign: 'center',
-    maxWidth: '500px',
-  },
-  emptyStateTitle: {
-    fontSize: '2rem',
-    fontWeight: '700',
-    color: '#000',
-    margin: '0 0 2rem 0',
-  },
-  inputGroup: {
-    display: 'flex',
-    gap: '1rem',
-  },
-  learningInput: {
-    flex: 1,
-    padding: '0.875rem 1rem',
-    fontSize: '0.875rem',
-    border: '1px solid #e0e0e0',
-    borderRadius: '0.5rem',
-    boxSizing: 'border-box',
-  },
-  submitButton: {
-    padding: '0.875rem 1.5rem',
-    fontSize: '0.875rem',
-    fontWeight: '600',
-    color: '#fff',
-    background: '#000',
-    border: 'none',
-    borderRadius: '0.5rem',
-    cursor: 'pointer',
-  },
-  learningContent: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  learningHeader: {
-    padding: '1.5rem',
-    borderBottom: '1px solid #f0f0f0',
-  },
-  learningTitle: {
-    fontSize: '1.5rem',
-    fontWeight: '600',
-    color: '#000',
-    margin: 0,
-  },
-  learningBody: {
-    flex: 1,
-    padding: '2rem',
-    overflow: 'auto',
-  },
-  placeholder: {
-    fontSize: '1rem',
-    color: '#999',
-  },
-
-  // Right sidebar
-  rightSidebar: {
-    width: '300px',
-    borderLeft: '1px solid #f0f0f0',
-    display: 'flex',
-    flexDirection: 'column',
-    background: '#fafafa',
-  },
-  qaHeader: {
-    padding: '1.5rem 1rem',
-    borderBottom: '1px solid #f0f0f0',
-  },
-  qaTitle: {
-    fontSize: '0.875rem',
-    fontWeight: '600',
-    color: '#666',
-    margin: 0,
-    textTransform: 'uppercase',
-    letterSpacing: '0.5px',
-  },
-  qaArea: {
-    flex: 1,
-    padding: '1rem',
-    overflowY: 'auto',
-  },
-  qaPlaceholder: {
-    fontSize: '0.75rem',
-    color: '#999',
-    textAlign: 'center',
-    paddingTop: '2rem',
-  },
+const s: Record<string, React.CSSProperties & MotionStyle> = {
+  app: { display: 'flex', height: '100vh', overflow: 'hidden', position: 'relative', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', background: '#fff', color: '#111' },
+  side: { flexShrink: 0, background: '#fafafa', borderRight: '1px solid #f0f0f0', overflow: 'hidden', position: 'relative' },
+  col: { display: 'flex', flexDirection: 'column', height: '100%' },
+  row: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem', flexShrink: 0 },
+  back: { width: 'auto', paddingInline: 8, fontSize: '0.85rem', whiteSpace: 'nowrap' },
+  float: { position: 'absolute', top: 10, left: 10, zIndex: 30, background: '#fff' },
+  link: { border: 'none', background: 'transparent', textAlign: 'left', padding: '0.4rem 0.6rem', fontSize: '0.85rem', color: '#555', cursor: 'pointer', flexShrink: 0 },
+  list: { flex: 1, overflowY: 'auto', padding: '0 0.5rem' },
+  item: { position: 'relative', padding: '0.6rem 0.75rem', borderRadius: 8, fontSize: '0.875rem', cursor: 'pointer' },
+  itemOn: { fontWeight: 500 },
+  pill: { position: 'absolute', inset: 0, background: '#e9e9e9', borderRadius: 8, zIndex: 0 },
+  itemText: { position: 'relative', zIndex: 1, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  thumb: { flex: 1, margin: '0 0.5rem 0.5rem', borderRadius: 10, overflow: 'hidden', border: '1px solid #eee' },
+  full: { flex: 1, minHeight: 0 },
+  main: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative' },
+  lesson: { flex: 1, minHeight: 0, display: 'flex' },
+  qa: { height: '100%', display: 'flex', overflow: 'hidden', flexShrink: 0 },
+  center: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', padding: '2rem' },
+  h1: { fontSize: '1.75rem', fontWeight: 600, margin: 0 },
+  muted: { color: '#999', fontSize: '0.95rem' },
+  inputWrap: { position: 'relative', width: 'min(560px, 90%)' },
+  input: { width: '100%', boxSizing: 'border-box', resize: 'none', padding: '0.9rem 3rem 0.9rem 1rem', fontSize: '0.95rem', border: '1px solid #e0e0e0', borderRadius: 14, fontFamily: 'inherit', outline: 'none' },
+  send: { position: 'absolute', right: 10, bottom: 12, width: 30, height: 30, borderRadius: 15, border: 'none', background: '#000', color: '#fff', cursor: 'pointer', fontSize: '1rem' },
 };
