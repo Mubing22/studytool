@@ -9,7 +9,7 @@ Complete Zustand store setup for StudyTool with 6 specialized slices, localStora
 1. **pathsStore** - Learning paths, tree nodes, hierarchy
 2. **lessonsStore** - Cached lessons, streaming state, current view
 3. **qaStore** - QA message history, context, conversation state
-4. **progressStore** - Per-node status, time tracking, test results, ratings
+4. **progressStore** - Per-node status and time tracking
 5. **settingsStore** - AI provider config, API keys (keychain refs), theme, preferences
 6. **uiStore** - View modes, animations, responsive state, layout
 
@@ -163,14 +163,12 @@ interface QAMessage {
 ```
 
 ### progressStore
-Tracks learning progress, time spent, and test results.
+Tracks learning progress and time spent.
 
 **Key Actions:**
 - `updateProgress(nodeId, progress)` - Update node status
 - `recordTimeSpent(nodeId, milliseconds)` - Add time
-- `setStars(nodeId, stars)` - Rate 1-5
 - `addNote(nodeId, note)` - Add learning note
-- `addTestResult(nodeId, result)` - Save test
 
 **Selectors:**
 - `getProgress(nodeId)` - Get node progress
@@ -225,7 +223,6 @@ Responsive UI state and view management.
 **View Modes:**
 - `'tree'` - Learning path tree view
 - `'lesson'` - Lesson content view
-- `'test'` - Test/quiz interface
 - `'qa'` - Q&A panel
 - `'dashboard'` - Progress dashboard
 

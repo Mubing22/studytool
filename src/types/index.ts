@@ -28,9 +28,6 @@ export type {
   LearningPath,
   Lesson,
   Progress,
-  TestQuestion,
-  Test,
-  TestResult,
   QAHistory,
   UserSettings,
   UIPreferences,
@@ -38,7 +35,6 @@ export type {
   PathGenerationOptions,
   ContentGenerationRequest,
   LessonGenerationRequest,
-  TestGenerationRequest,
   QARequest,
   ActivityLog,
   PathStatistics,
@@ -48,14 +44,12 @@ export {
   DifficultyLevel,
   NodeType,
   ProgressStatus,
-  TestQuestionType,
 } from './data';
 
 // View and UI Types
 export type {
   TreeViewState,
   LearningViewState,
-  TestViewState,
   QAViewState,
   QAMessage,
   SettingsViewState,
@@ -96,10 +90,6 @@ export type {
   ProgressStoreState,
   ProgressStoreActions,
   PathProgressStats,
-  TestsStore,
-  TestsStoreState,
-  TestsStoreActions,
-  TestStatistics,
   SettingsStore,
   SettingsStoreState,
   SettingsStoreActions,
@@ -180,25 +170,6 @@ export namespace API {
   } from './api';
 
   export type {
-    GenerateRequest as TestGenerateRequest,
-    GenerateResponse as TestGenerateResponse,
-    GetRequest as TestGetRequest,
-    GetResponse as TestGetResponse,
-    ListByNodeRequest as TestListByNodeRequest,
-    ListByNodeResponse as TestListByNodeResponse,
-    SubmitAnswersRequest,
-    SubmitAnswersResponse,
-    GetResultRequest as TestGetResultRequest,
-    GetResultResponse as TestGetResultResponse,
-    ListResultsRequest as TestListResultsRequest,
-    ListResultsResponse as TestListResultsResponse,
-    RegenerateRequest as TestRegenerateRequest,
-    RegenerateResponse as TestRegenerateResponse,
-    EvaluateAnswersRequest,
-    EvaluateAnswersResponse,
-  } from './api';
-
-  export type {
     AskRequest as QAAskRequest,
     AskResponse as QAAskResponse,
     StreamAskResponse as QAStreamAskResponse,
@@ -262,7 +233,6 @@ export type {
   PathAPI,
   TreeAPI,
   LessonAPI,
-  TestAPI,
   QAApi,
   ProgressAPI,
   SettingsAPI,

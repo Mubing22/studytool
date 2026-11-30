@@ -10,10 +10,9 @@ import {
   ProviderConfig,
   TreeStructure,
   LessonContext,
-  Evaluation,
   IAIProvider,
 } from './base'
-import { TestQuestion, TreeNode } from '../../src/types'
+import { TreeNode } from '../../src/types'
 
 export interface ClaudeConfig extends ProviderConfig {
   model?: 'opus-5-5' | 'sonnet' | 'haiku'
@@ -237,120 +236,6 @@ Provide a clear, concise answer that:
         )
       }
     }
-  }
-
-  async generateTests(
-    nodeId: string,
-    difficulty: 1 | 2 | 3,
-    topic: string
-  ): Promise<TestQuestion[]> {
-    return this.retry(async () => {
-      const difficultyText =
-        difficulty === 1 ? 'easy' : difficulty === 2 ? 'medium' : 'hard'
-
-      const prompt = `Generate 3 ${difficultyText} test questions about: "${topic}"
-
-Return ONLY valid JSON (no markdown, no explanation):
-{
-  "questions": [
-    {
-      "id": "q1",
-      "question": "...",
-      "type": "mcq",
-      "options": ["option1", "option2", "option3", "option4"],
-      "correctAnswer": 0
-    }
-  ]
-}`
-
-      const response = await this.client.messages.create({
-        model: CLAUDE_MODELS[this.modelKey],
-        max_tokens: 1024,
-        messages: [
-          {
-            role: 'user',
-            content: prompt,
-          },
-        ],
-      })
-
-      const content = response.content[0]
-      if (content.type !== 'text') {
-        throw new Error('Unexpected response type')
-      }
-
-      // Track costs
-      const pricing = CLAUDE_PRICING[this.modelKey]
-      this.updateCostTracker(
-        response.usage.input_tokens,
-        response.usage.output_tokens,
-        pricing.input,
-        pricing.output
-      )
-
-      try {
-        const data = JSON.parse(content.text)
-        return data.questions
-      } catch (e) {
-        throw new Error(`Failed to parse test questions: ${e}`)
-      }
-    }, 'generateTests')
-  }
-
-  async evaluateAnswer(
-    question: TestQuestion,
-    userAnswer: string | number
-  ): Promise<Evaluation> {
-    return this.retry(async () => {
-      const prompt = `Evaluate this test answer:
-
-Question: ${question.question}
-Correct Answer: ${question.correctAnswer}
-User Answer: ${userAnswer}
-
-Return ONLY valid JSON (no explanation):
-{
-  "score": 0-100,
-  "feedback": "...",
-  "passed": true/false
-}`
-
-      const response = await this.client.messages.create({
-        model: CLAUDE_MODELS[this.modelKey],
-        max_tokens: 512,
-        messages: [
-          {
-            role: 'user',
-            content: prompt,
-          },
-        ],
-      })
-
-      const content = response.content[0]
-      if (content.type !== 'text') {
-        throw new Error('Unexpected response type')
-      }
-
-      // Track costs
-      const pricing = CLAUDE_PRICING[this.modelKey]
-      this.updateCostTracker(
-        response.usage.input_tokens,
-        response.usage.output_tokens,
-        pricing.input,
-        pricing.output
-      )
-
-      try {
-        const data = JSON.parse(content.text)
-        return {
-          score: data.score,
-          feedback: data.feedback,
-          passed: data.passed,
-        }
-      } catch (e) {
-        throw new Error(`Failed to parse evaluation: ${e}`)
-      }
-    }, 'evaluateAnswer')
   }
 
   private flattenTreeNodes(

@@ -7,8 +7,6 @@ import type {
   TreeNode,
   Lesson,
   Progress,
-  Test,
-  TestResult,
   QAHistory,
   UserSettings,
   UIPreferences,
@@ -143,7 +141,6 @@ export interface PathProgressStats {
   completedNodes: number;
   inProgressNodes: number;
   completionPercentage: number;
-  averageScore?: number;
   lastUpdated: Date;
 }
 
@@ -152,7 +149,7 @@ export interface ProgressStoreActions {
   getProgress: (nodeId: string) => Progress | null;
   getPathProgress: (pathId: string) => number; // percentage
   getPathProgressStats: (pathId: string) => PathProgressStats | null;
-  markNodeCompleted: (nodeId: string, score?: number) => void;
+  markNodeCompleted: (nodeId: string) => void;
   markNodeInProgress: (nodeId: string) => void;
   resetProgress: (nodeId: string) => void;
   resetPathProgress: (pathId: string) => void;
@@ -164,45 +161,6 @@ export interface ProgressStoreActions {
 }
 
 export type ProgressStore = ProgressStoreState & ProgressStoreActions;
-
-// Tests Store
-export interface TestsStoreState extends BaseStore {
-  tests: Map<string, Test>;
-  testResults: Map<string, TestResult>;
-  nodeIdToTests: Map<string, string[]>;
-  nodeIdToTestResults: Map<string, string[]>;
-  currentTestId: string | null;
-  currentResultId: string | null;
-}
-
-export interface TestsStoreActions {
-  addTest: (test: Test) => void;
-  getTest: (testId: string) => Test | null;
-  getTestsByNode: (nodeId: string) => Test[];
-  removeTest: (testId: string) => void;
-  addTestResult: (result: TestResult) => void;
-  getTestResult: (resultId: string) => TestResult | null;
-  getTestResults: (testId: string) => TestResult[];
-  getNodeTestResults: (nodeId: string) => TestResult[];
-  getCurrentTest: () => Test | null;
-  setCurrentTest: (testId: string) => void;
-  getCurrentResult: () => TestResult | null;
-  setCurrentResult: (resultId: string) => void;
-  getTestStats: (testId: string) => TestStatistics | null;
-  getNodeTestStats: (nodeId: string) => TestStatistics | null;
-}
-
-export interface TestStatistics {
-  testId: string;
-  totalAttempts: number;
-  averageScore: number;
-  bestScore: number;
-  worstScore: number;
-  passRate: number;
-  averageTimeMs: number;
-}
-
-export type TestsStore = TestsStoreState & TestsStoreActions;
 
 // Settings Store
 export interface SettingsStoreState extends BaseStore {
@@ -319,7 +277,6 @@ export interface StoreContext {
   lessons: LessonsStore;
   qa: QAStore;
   progress: ProgressStore;
-  tests: TestsStore;
   settings: SettingsStore;
   aiProvider: AIProviderStore;
   ui: UIStore;

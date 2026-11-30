@@ -48,29 +48,6 @@ CREATE TABLE IF NOT EXISTS progress (
   FOREIGN KEY (node_id) REFERENCES tree_nodes(id)
 );
 
--- Tests
-CREATE TABLE IF NOT EXISTS tests (
-  id TEXT PRIMARY KEY,
-  node_id TEXT NOT NULL,
-  questions TEXT NOT NULL,
-  generated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (node_id) REFERENCES tree_nodes(id)
-);
-
--- Test results
-CREATE TABLE IF NOT EXISTS test_results (
-  id TEXT PRIMARY KEY,
-  test_id TEXT NOT NULL,
-  node_id TEXT NOT NULL,
-  user_answers TEXT,
-  scores TEXT,
-  difficulty_chosen INTEGER,
-  completed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  passed BOOLEAN,
-  FOREIGN KEY (test_id) REFERENCES tests(id),
-  FOREIGN KEY (node_id) REFERENCES tree_nodes(id)
-);
-
 -- Q&A history
 CREATE TABLE IF NOT EXISTS qa_history (
   id TEXT PRIMARY KEY,
@@ -95,6 +72,5 @@ CREATE INDEX IF NOT EXISTS idx_tree_nodes_path_id ON tree_nodes(path_id);
 CREATE INDEX IF NOT EXISTS idx_tree_nodes_parent_id ON tree_nodes(parent_id);
 CREATE INDEX IF NOT EXISTS idx_lessons_node_id ON lessons(node_id);
 CREATE INDEX IF NOT EXISTS idx_progress_node_id ON progress(node_id);
-CREATE INDEX IF NOT EXISTS idx_tests_node_id ON tests(node_id);
 CREATE INDEX IF NOT EXISTS idx_qa_history_node_id ON qa_history(node_id);
 `

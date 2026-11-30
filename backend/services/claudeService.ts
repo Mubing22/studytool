@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { TreeNode, Lesson, TestQuestion } from '../../src/types'
+import { TreeNode } from '../../src/types'
 import { v4 as uuidv4 } from 'uuid'
 
 export class ClaudeService {
@@ -167,109 +167,6 @@ Provide a clear, concise answer that:
       ) {
         yield chunk.delta.text
       }
-    }
-  }
-
-  /**
-   * Generate test questions
-   */
-  async generateTest(
-    topic: string,
-    difficulty: 1 | 2 | 3
-  ): Promise<TestQuestion[]> {
-    const difficultyText =
-      difficulty === 1 ? 'easy' : difficulty === 2 ? 'medium' : 'hard'
-
-    const prompt = `Generate 3 ${difficultyText} test questions about: "${topic}"
-
-Return ONLY valid JSON (no markdown, no explanation):
-{
-  "questions": [
-    {
-      "id": "q1",
-      "question": "...",
-      "type": "mcq",
-      "options": ["option1", "option2", "option3", "option4"],
-      "correctAnswer": 0
-    }
-  ]
-}`
-
-    const response = await this.client.messages.create({
-      model: this.model,
-      max_tokens: 1024,
-      messages: [
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ],
-    })
-
-    const content = response.content[0]
-    if (content.type !== 'text') {
-      throw new Error('Unexpected response type')
-    }
-
-    try {
-      const data = JSON.parse(content.text)
-      return data.questions
-    } catch (e) {
-      console.error('Failed to parse test:', e)
-      throw new Error('Failed to generate test')
-    }
-  }
-
-  /**
-   * Evaluate test answers
-   */
-  async evaluateAnswers(
-    questions: TestQuestion[],
-    answers: (number | string)[]
-  ): Promise<Record<string, number>> {
-    const questionsText = questions
-      .map(
-        (q, i) =>
-          `Q${i + 1}: ${q.question}\nCorrect: ${q.correctAnswer}\nUser answered: ${answers[i]}`
-      )
-      .join('\n\n')
-
-    const prompt = `Evaluate these test answers on a scale of 0-100 per question:
-
-${questionsText}
-
-Return ONLY valid JSON (no explanation):
-{
-  "scores": {
-    "q1": 100,
-    "q2": 75,
-    "q3": 50
-  },
-  "feedback": "..."
-}`
-
-    const response = await this.client.messages.create({
-      model: this.model,
-      max_tokens: 512,
-      messages: [
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ],
-    })
-
-    const content = response.content[0]
-    if (content.type !== 'text') {
-      throw new Error('Unexpected response type')
-    }
-
-    try {
-      const data = JSON.parse(content.text)
-      return data.scores
-    } catch (e) {
-      console.error('Failed to parse evaluation:', e)
-      throw new Error('Failed to evaluate answers')
     }
   }
 

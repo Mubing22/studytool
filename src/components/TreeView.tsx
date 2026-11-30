@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
 import type { TreeNode } from '../lib/ai';
+import { squirclePath } from '../lib/squircle';
+import { SMALL_CONTROL_RADIUS } from '../lib/uiTokens';
+import { getTreeWheelMode } from '../lib/userData';
 
 const NODE_WIDTH = 176;
 const NODE_HEIGHT = 38;
+const NODE_SHAPE = squirclePath(NODE_WIDTH, NODE_HEIGHT, SMALL_CONTROL_RADIUS);
 const INDENT = 24;
-const ROW_HEIGHT = 66;
-const STAR_SPACE = 17;
+const ROW_HEIGHT = 50;
 
 interface Placed { node: TreeNode; x: number; y: number }
 
@@ -35,18 +39,18 @@ function layout(root: TreeNode) {
   }
 
   place(root, 0);
-  return { nodes, links, width, height: nodes[nodes.length - 1].y + NODE_HEIGHT + STAR_SPACE };
+  return { nodes, links, width, height: nodes[nodes.length - 1].y + NODE_HEIGHT };
 }
 
 interface Props {
   tree: TreeNode;
-  stars: Record<string, number>;
+  completedIds: ReadonlySet<string>;
   selectedId?: string | null;
   compact?: boolean;
   onSelect: (node: TreeNode) => void;
 }
 
-export default function TreeView({ tree, stars, selectedId, compact, onSelect }: Props) {
+export default function TreeView({ tree, completedIds, selectedId, compact, onSelect }: Props) {
   const diagram = useMemo(() => layout(tree), [tree]);
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
@@ -56,15 +60,18 @@ export default function TreeView({ tree, stars, selectedId, compact, onSelect }:
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    let lastWidth = 0, lastHeight = 0;
     const fit = () => {
       const { clientWidth: w, clientHeight: h } = el;
-      if (!w || !h) return;
+      if (!w || !h || (w === lastWidth && h === lastHeight)) return;
+      lastWidth = w;
+      lastHeight = h;
       const pad = compact ? 12 : 32;
       const k = compact ? 0.92 : 1;
       const selected = compact ? diagram.nodes.find((n) => n.node.id === selectedId) : undefined;
       const x = (w - diagram.width * k) / 2;
       let y = compact ? pad : Math.max(pad, (h - diagram.height * k) / 2);
-      if (selected && y + (selected.y + NODE_HEIGHT + STAR_SPACE) * k > h - pad) {
+      if (selected && y + (selected.y + NODE_HEIGHT) * k > h - pad) {
         // A long tree can extend below the sidebar. Keep the selected lesson visible.
         const centered = h / 2 - (selected.y + NODE_HEIGHT / 2) * k;
         y = Math.max(h - pad - diagram.height * k, centered);
@@ -85,12 +92,22 @@ export default function TreeView({ tree, stars, selectedId, compact, onSelect }:
     const el = box.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.deltaY) return;
+      const { deltaMode, deltaY } = e;
+      if (!deltaY || (e.ctrlKey && !isTauri())) return;
       e.preventDefault();
+      const wheelMode = getTreeWheelMode();
+      const scroll = e.ctrlKey ? wheelMode === 'zoom' : wheelMode === 'scroll';
+      if (scroll) {
+        let distance = deltaY;
+        if (deltaMode === WheelEvent.DOM_DELTA_LINE) distance *= 16;
+        if (deltaMode === WheelEvent.DOM_DELTA_PAGE) distance *= el.clientHeight;
+        setView(v => ({ ...v, y: v.y - distance }));
+        return;
+      }
       const r = el.getBoundingClientRect();
       const px = e.clientX - r.left, py = e.clientY - r.top;
       setView((v) => {
-        const k = Math.min(3, Math.max(0.2, v.k * (e.deltaY > 0 ? 0.92 : 1.08)));
+        const k = Math.min(3, Math.max(0.2, v.k * (deltaY > 0 ? 0.92 : 1.08)));
         const f = k / v.k;
         return { k, x: px - (px - v.x) * f, y: py - (py - v.y) * f };
       });
@@ -120,7 +137,7 @@ export default function TreeView({ tree, stars, selectedId, compact, onSelect }:
   return (
     <div
       ref={box}
-      style={{ width: '100%', height: '100%', overflow: 'clip', cursor: 'grab', touchAction: 'none', userSelect: 'none', background: '#fafafa' }}
+      style={{ width: '100%', height: '100%', overflow: 'clip', cursor: 'grab', touchAction: 'none', userSelect: 'none', background: 'var(--sidebar)' }}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -130,17 +147,20 @@ export default function TreeView({ tree, stars, selectedId, compact, onSelect }:
       <svg width="100%" height="100%" style={{ display: 'block' }} aria-label="知识树">
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           {diagram.links.map((d, i) => (
-            <path key={i} d={d} stroke="#d8d8d8" strokeWidth={1.5} fill="none" pointerEvents="none" />
+            <path key={i} d={d} stroke="var(--node-border)" strokeWidth={1.5} fill="none" pointerEvents="none" />
           ))}
           {diagram.nodes.map(({ node, x, y }) => {
             const selected = node.id === selectedId;
-            const count = stars[node.id] || 0;
+            const complete = completedIds.has(node.id);
             return (
               <g
                 key={node.id}
+                className="tree-node"
+                data-completed={complete || undefined}
                 role="button"
                 tabIndex={0}
                 aria-label={node.title}
+                aria-description={complete ? '已完成' : undefined}
                 aria-current={selected ? 'step' : undefined}
                 style={{ cursor: 'pointer' }}
                 onClick={(e) => { if (e.detail === 0 || !moved.current) onSelect(node); }}
@@ -149,7 +169,7 @@ export default function TreeView({ tree, stars, selectedId, compact, onSelect }:
                   if (!el || !e.currentTarget.matches(':focus-visible')) return;
                   const left = view.x + x * view.k, top = view.y + y * view.k;
                   const dx = Math.min(0, el.clientWidth - 6 - left - NODE_WIDTH * view.k) + Math.max(0, 6 - left);
-                  const dy = Math.min(0, el.clientHeight - 6 - top - (NODE_HEIGHT + STAR_SPACE) * view.k) + Math.max(0, 6 - top);
+                  const dy = Math.min(0, el.clientHeight - 6 - top - NODE_HEIGHT * view.k) + Math.max(0, 6 - top);
                   if (dx || dy) setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
                 }}
                 onKeyDown={(e) => {
@@ -160,18 +180,12 @@ export default function TreeView({ tree, stars, selectedId, compact, onSelect }:
                 }}
               >
                 <title>{node.title}</title>
-                <rect x={x} y={y} width={NODE_WIDTH} height={NODE_HEIGHT} rx={8}
-                  fill={selected ? '#222' : '#fff'} stroke={selected ? '#222' : '#d8d8d8'} />
+                <path d={NODE_SHAPE} transform={`translate(${x} ${y})`}
+                  fill="var(--panel)" stroke="var(--node-border)" />
                 <text x={x + NODE_WIDTH / 2} y={y + NODE_HEIGHT / 2} textAnchor="middle" dy="0.35em"
-                  fontSize={13} fill={selected ? '#fff' : '#222'} pointerEvents="none">
+                  fontSize={13} fill="var(--chapter-text)" pointerEvents="none">
                   {node.title.length > 12 ? node.title.slice(0, 11) + '…' : node.title}
                 </text>
-                {count > 0 && (
-                  <text x={x + NODE_WIDTH / 2} y={y + NODE_HEIGHT + 13} textAnchor="middle"
-                    fontSize={11} fill="#aa741d" pointerEvents="none">
-                    {'★'.repeat(count) + '☆'.repeat(3 - count)}
-                  </text>
-                )}
               </g>
             );
           })}

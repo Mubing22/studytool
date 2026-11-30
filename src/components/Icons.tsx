@@ -1,3 +1,5 @@
+import { squirclePath } from '../lib/squircle';
+
 // 线条风格图标，统一 1.6 描边、跟随文字颜色
 const base = {
   width: 18,
@@ -16,9 +18,11 @@ export const IconPlus = () => (
   </svg>
 );
 
+const sidebarShape = squirclePath(18, 16, 3);
+
 export const IconSidebar = () => (
   <svg {...base}>
-    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d={sidebarShape} transform="translate(3 4)" />
     <path d="M9 4v16" />
   </svg>
 );

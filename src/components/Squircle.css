@@ -1,0 +1,45 @@
+:where([data-squircle]) {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  --sq-radius: initial;
+  --sq-fill: transparent;
+  --sq-stroke: transparent;
+  --sq-stroke-width: 0px;
+  --sq-shadow: none;
+  --sq-focus: transparent;
+  --sq-focus-width: 0px;
+  --sq-focus-offset: 0px;
+}
+:where(button[data-squircle]) { appearance: none; }
+:where(button[data-squircle]:focus-visible) {
+  outline: none;
+  --sq-focus: Highlight;
+  --sq-focus-width: 2px;
+  --sq-focus-offset: 1px;
+}
+@supports (color: -webkit-focus-ring-color) {
+  :where(button[data-squircle]:focus-visible) { --sq-focus: -webkit-focus-ring-color; }
+}
+.sq-surface {
+  display: block;
+  position: absolute;
+  overflow: visible;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  filter: var(--sq-shadow);
+}
+
+.sq-fill { fill: var(--sq-fill); }
+.sq-stroke { stroke: var(--sq-stroke); stroke-width: var(--sq-stroke-width); }
+.sq-focus { stroke: var(--sq-focus); stroke-width: var(--sq-focus-width); }
+:where([data-sq-control]) {
+  display: inline-block;
+  min-width: 0;
+  --sq-stroke-width: 1px;
+  --sq-focus-width: 0px;
+}
+[data-sq-control]:focus,
+[data-sq-control]:has(> :is(input, select, textarea):focus) { --sq-stroke: var(--strong); }
+[data-sq-control] > .sq-surface .sq-stroke { transition: stroke var(--motion-duration) ease; }

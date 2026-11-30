@@ -39,14 +39,23 @@ StudyTool is a personal AI-powered study companion built with modern web technol
    - Set up Tailwind CSS
    - Create initial project files
 
-4. Configure your AI provider:
-   ```bash
-   cp .env.example .env
-   ```
-   
-   Edit `.env` and uncomment the provider you want to use:
-   - **OpenAI**: Set `VITE_AI_PROVIDER=openai` and `VITE_OPENAI_API_KEY=your_key`
-   - **Anthropic**: Set `VITE_AI_PROVIDER=anthropic` and `VITE_ANTHROPIC_API_KEY=your_key`
+4. Open Settings → 模型 → 添加分组. Enter a group name and API key, choose its models and save. Use the picker next to the send button to select a group, model and thinking effort.
+
+## Portable user data
+
+StudyTool stores learning trees, lessons, chat history, annotations, progress, model groups (including API keys, custom endpoints and model catalogs), the current group, model and thinking effort, and appearance and tree wheel preferences in one UTF-8 file, `studytool.json`. The folder is created on first launch.
+
+| Run mode | Default data folder |
+| --- | --- |
+| macOS desktop | `~/Library/Application Support/com.mubing.studytool/data` |
+| Windows desktop | `%APPDATA%\com.mubing.studytool\data` |
+| Local web development or preview | `data/` at the project root |
+
+To move between computers, close StudyTool on both machines. Back up any existing destination folder, put the source folder in the destination's data location, and reopen StudyTool. The same file works across the desktop and local web versions. API keys are stored in plain text in the file. Anyone with the folder can use those keys.
+
+To choose a different folder, set `STUDYTOOL_DATA_DIR` to its absolute path in the environment of the process launching StudyTool. For example, run `STUDYTOOL_DATA_DIR="$HOME/StudyTool/data" npm run web:dev` on macOS. On Windows, set `$env:STUDYTOOL_DATA_DIR = 'D:\StudyTool\data'` in PowerShell and launch the EXE from that shell.
+
+An empty directory starts a fresh profile. Opening a directory that already contains `studytool.json` resumes that profile.
 
 ## Folder Structure
 
@@ -54,6 +63,7 @@ StudyTool is a personal AI-powered study companion built with modern web technol
 studytool/
 ├── src/
 │   ├── components/        # Reusable React components
+│   ├── assets/            # Bundled frontend assets
 │   ├── pages/            # Page-level components (routes)
 │   ├── hooks/            # Custom React hooks
 │   ├── utils/            # Utility functions and helpers
@@ -61,8 +71,6 @@ studytool/
 │   ├── styles/           # Global styles and CSS
 │   ├── App.jsx           # Main App component
 │   └── main.jsx          # Entry point
-├── public/               # Static assets
-│   └── icons/            # Icon files
 ├── .claude/              # Claude Code configuration
 │   └── CLAUDE.md         # Claude Code project documentation
 ├── docs/                 # Project documentation
@@ -126,7 +134,7 @@ api/
 Start the development server with hot module replacement:
 
 ```bash
-npm run dev
+npm run web:dev
 ```
 
 The application will be available at `http://localhost:5173` (or the next available port if 5173 is in use).
@@ -139,14 +147,14 @@ Create an optimized production build:
 npm run build
 ```
 
-Output will be in the `dist/` folder.
+Desktop packages embed the production frontend from `dist/`. Keep all user data outside each release. Reference application assets from `src/assets/`. The frontend build blocks imports from the data folder, including the folder selected through `STUDYTOOL_DATA_DIR`. For a local browser preview, build the frontend with `npm run web:build`.
 
 ### Preview Production Build
 
 Preview the production build locally:
 
 ```bash
-npm run preview
+npm run web:preview
 ```
 
 ## How to Add New Features
@@ -157,15 +165,19 @@ Create a new component in `src/components/`:
 
 ```jsx
 // src/components/MyFeature.jsx
+import { Squircle } from "./Squircle";
+
 export default function MyFeature() {
   return (
-    <div className="bg-white p-4 rounded-lg shadow">
+    <Squircle radius={8} fill="white" className="p-4" style={{ "--sq-shadow": "drop-shadow(0 1px 2px #0002)" }}>
       <h2 className="text-xl font-bold">My Feature</h2>
       {/* Component content */}
-    </div>
+    </Squircle>
   );
 }
 ```
+
+Use `radius` in CSS pixels and `smoothing` from 0 to 1. Set `fill`, `stroke` and `strokeWidth` for surface colors and borders, or use the corresponding `--sq-*` CSS variables for interactive states. Pass `clipContent` to clip children, and use `SquircleControl` around a native input or select.
 
 ### 2. Creating a New Page
 
@@ -268,10 +280,10 @@ export default function StudyTimer() {
 Use Tailwind CSS classes in your components:
 
 ```jsx
-<div className="max-w-2xl mx-auto p-4 bg-blue-50 rounded-lg shadow-md">
+<Squircle radius={8} fill="#eff6ff" className="max-w-2xl mx-auto p-4" style={{ "--sq-shadow": "drop-shadow(0 4px 3px #0002)" }}>
   <h1 className="text-2xl font-bold text-gray-900 mb-4">Title</h1>
   <p className="text-gray-600">Content</p>
-</div>
+</Squircle>
 ```
 
 For custom styles, add to `src/styles/globals.css`:
@@ -279,62 +291,26 @@ For custom styles, add to `src/styles/globals.css`:
 ```css
 /* Global custom styles */
 .custom-button {
-  @apply px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition;
+  @apply px-4 py-2 text-white transition;
+  --sq-fill: #3b82f6;
 }
+.custom-button:hover { --sq-fill: #2563eb; }
 ```
 
 ## AI Provider Configuration
 
-### Environment Variables
-
-Create a `.env` file in the project root (copy from `.env.example`):
-
-```bash
-# Choose one provider and configure accordingly
-VITE_AI_PROVIDER=anthropic
-VITE_ANTHROPIC_API_KEY=your_api_key_here
-VITE_ANTHROPIC_MODEL=claude-3-sonnet-20240229
-```
-
-### Supported Providers
-
-#### OpenAI
-```bash
-VITE_AI_PROVIDER=openai
-VITE_OPENAI_API_KEY=sk-...
-VITE_OPENAI_MODEL=gpt-4-turbo
-```
-
-#### Anthropic
-```bash
-VITE_AI_PROVIDER=anthropic
-VITE_ANTHROPIC_API_KEY=sk-ant-...
-VITE_ANTHROPIC_MODEL=claude-3-sonnet-20240229
-```
-
-#### Local Server
-```bash
-VITE_AI_PROVIDER=local
-VITE_API_BASE_URL=http://localhost:8000
-```
-
-### Switching Providers
-
-To switch providers, simply update the `.env` file and restart the dev server:
-
-```bash
-npm run dev
-```
+Use a separate group for each provider connection. Groups can share a protocol while using different keys, endpoints and model catalogs. A green or red dot reports the result of checking the model-list endpoint. The chat picker’s selection applies to learning trees, lesson generation and follow-up questions.
 
 ## Available Scripts
 
 ```bash
 # Development
-npm run dev          # Start dev server
+npm run dev          # Start the desktop development app
+npm run web:dev      # Start local browser development
 
 # Building
 npm run build        # Build for production
-npm run preview      # Preview production build
+npm run web:preview  # Serve a local web:build
 
 # Code Quality
 npm run lint         # Run linter (if configured)
@@ -350,16 +326,10 @@ npm update           # Update dependencies
 
 If port 5173 is already in use, Vite will automatically use the next available port.
 
-### Environment Variables Not Loading
-
-1. Check that your `.env` file is in the project root
-2. Restart the dev server after updating `.env`
-3. Environment variables must start with `VITE_` to be accessible in the browser
-
 ### AI API Errors
 
 1. Verify your API key is correct and active
-2. Check the `.env` file is properly formatted
+2. Check the saved model and optional custom API address in Settings
 3. Ensure the selected AI provider is configured
 4. Check network connectivity
 
@@ -372,7 +342,7 @@ If port 5173 is already in use, Vite will automatically use the next available p
 ## Performance Tips
 
 1. **Code Splitting**: Vite automatically handles code splitting for routes
-2. **Image Optimization**: Use next-gen image formats in `public/`
+2. **Image Optimization**: Use next-gen image formats in `src/assets/`
 3. **Lazy Loading**: Use React.lazy() for components that aren't needed immediately
 4. **Tailwind Purging**: Only used CSS classes are included in production builds
 

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { chat } from '../lib/ai';
+import { chat, getConfig } from '../lib/ai';
 import type { Msg } from '../lib/ai';
 import type { UnderlineColor } from '../lib/store';
 import Markdown from './Markdown';
 import NoteColors from './NoteColors';
+import ChatComposer from './ChatComposer';
+import { Squircle } from './Squircle';
 
 const SYSTEM = '你是耐心的老师。学生正在学习下面的讲解内容，并针对其中一段文字提问。请用中文简洁地回答，必要时举例。';
 
@@ -14,9 +16,10 @@ interface Props {
   initialColor: UnderlineColor;
   onSave: (msgs: Msg[], color: UnderlineColor) => void;
   onClose: () => void;
+  onOpenSettings: () => void;
 }
 
-export default function QAPanel({ quote, context, initial, initialColor, onSave, onClose }: Props) {
+export default function QAPanel({ quote, context, initial, initialColor, onSave, onClose, onOpenSettings }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>(initial || []);
   const [color, setColor] = useState(initialColor);
   const [text, setText] = useState('');
@@ -34,6 +37,10 @@ export default function QAPanel({ quote, context, initial, initialColor, onSave,
   const send = async () => {
     const q = text.trim();
     if (!q || busy) return;
+    if (!getConfig()) {
+      onOpenSettings();
+      return;
+    }
     setText('');
     setErr('');
     setBusy(true);
@@ -77,56 +84,48 @@ export default function QAPanel({ quote, context, initial, initialColor, onSave,
           {msgs.length > 0 && !busy && (
             <>
               <NoteColors kind="underline" value={color} onChange={setColor} />
-              <button type="button" style={s.save} onClick={() => onSave(msgs, color)}>保存</button>
+              <Squircle as="button" fill="var(--hover)" type="button" style={s.save} onClick={() => onSave(msgs, color)}>保存</Squircle>
             </>
           )}
-          <button type="button" className="icon-btn" aria-label="关闭对话" title="关闭对话" onClick={close}>✕</button>
+          <Squircle as="button" type="button" className="icon-btn" aria-label="关闭对话" title="关闭对话" onClick={close}>✕</Squircle>
         </div>
       </div>
-      <div style={s.quote}>{quote.length > 120 ? quote.slice(0, 120) + '…' : quote}</div>
+      <Squircle radius={4} fill="var(--inset)" clipContent style={s.quote}>
+        <span aria-hidden="true" style={s.quoteEdge} />
+        {quote.length > 120 ? quote.slice(0, 120) + '…' : quote}
+      </Squircle>
       <div style={s.list}>
         {msgs.map((m, i) => (
           m.role === 'user' ? (
-            <div key={i} style={s.user}>{m.content}</div>
+            <Squircle key={i} fill="var(--strong)" style={s.user}>{m.content}</Squircle>
           ) : (
-            <div key={i} style={s.ai} className='md md-sm'>{m.content ? <Markdown text={m.content} /> : '…'}</div>
+            <Squircle key={i} fill="var(--inset)" style={s.ai} clipContent>
+              <div style={s.aiContent} className="md md-sm">{m.content ? <Markdown text={m.content} streaming={busy && i === msgs.length - 1} /> : '…'}</div>
+            </Squircle>
           )
         ))}
         {err && <div style={s.err}>{err}</div>}
         <div ref={end} />
       </div>
-      <div style={s.inputWrap}>
-        <textarea
-          style={s.input}
-          rows={2}
-          value={text}
-          placeholder='输入你的问题'
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <button aria-label="发送问题" style={{ ...s.send, opacity: text.trim() && !busy ? 1 : 0.3 }} disabled={!text.trim() || busy} onClick={send}>↑</button>
+      <div style={{ margin: '0 1rem 1rem' }}>
+        <ChatComposer value={text} onChange={setText} onSend={send} busy={busy}
+          label="输入你的问题" placeholder="输入你的问题" sendLabel="发送问题" onOpenSettings={onOpenSettings} />
       </div>
     </div>
   );
 }
 
-const s: Record<string, React.CSSProperties> = {
-  panel: { width: 340, flexShrink: 0, borderLeft: '1px solid #f0f0f0', background: '#fff', display: 'flex', flexDirection: 'column', height: '100%' },
-  head: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.9rem 1rem', borderBottom: '1px solid #f0f0f0' },
-  title: { fontSize: '0.85rem', fontWeight: 600, color: '#666' },
+const s = {
+  panel: { width: 'min(340px, 100vw)', flexShrink: 0, borderLeft: '1px solid var(--divider)', background: 'var(--surface)', display: 'flex', flexDirection: 'column', height: '100%' },
+  head: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.9rem 1rem', borderBottom: '1px solid var(--divider)' },
+  title: { fontSize: '0.85rem', fontWeight: 600, color: 'var(--muted)' },
   tools: { display: 'flex', alignItems: 'center', gap: 6 },
-  save: { border: 0, borderRadius: 6, background: '#f2f2f2', color: '#222', fontSize: '0.8rem', padding: '0.3rem 0.6rem', cursor: 'pointer' },
-  quote: { margin: '0.75rem 1rem 0', padding: '0.5rem 0.75rem', fontSize: '0.8rem', color: '#666', background: '#f7f7f7', borderLeft: '3px solid #ddd', borderRadius: 4 },
+  save: { border: 0, color: 'var(--chapter-text)', fontSize: '0.8rem', padding: '0.3rem 0.6rem', cursor: 'pointer' },
+  quote: { margin: '0.75rem 1rem 0', padding: '0.5rem 0.75rem', fontSize: '0.8rem', color: 'var(--muted)', borderLeft: '3px solid transparent' },
+  quoteEdge: { position: 'absolute', top: 0, bottom: 0, left: -3, width: 3, background: 'var(--border)' },
   list: { flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' },
-  user: { alignSelf: 'flex-end', maxWidth: '88%', background: '#000', color: '#fff', padding: '0.6rem 0.85rem', borderRadius: 14, fontSize: '0.85rem', lineHeight: 1.6, whiteSpace: 'pre-wrap' },
-  ai: { alignSelf: 'flex-start', maxWidth: '92%', background: '#f3f3f3', color: '#222', padding: '0.6rem 0.85rem', borderRadius: 14, fontSize: '0.85rem', lineHeight: 1.7, overflowX: 'auto' },
-  err: { color: '#d33', fontSize: '0.8rem', wordBreak: 'break-all' },
-  inputWrap: { position: 'relative', margin: '0 1rem 1rem' },
-  input: { width: '100%', boxSizing: 'border-box', resize: 'none', padding: '0.7rem 2.6rem 0.7rem 0.8rem', fontSize: '0.875rem', border: '1px solid #e0e0e0', borderRadius: 12, fontFamily: 'inherit', outline: 'none' },
-  send: { position: 'absolute', right: 8, bottom: 10, width: 28, height: 28, borderRadius: 14, border: 'none', background: '#000', color: '#fff', cursor: 'pointer', fontSize: '0.95rem' },
-};
+  user: { alignSelf: 'flex-end', maxWidth: '88%', color: 'var(--on-strong)', padding: '0.6rem 0.85rem', fontSize: '0.85rem', lineHeight: 1.6, whiteSpace: 'pre-wrap' },
+  ai: { alignSelf: 'flex-start', maxWidth: '92%', minHeight: 0, display: 'flex', flexDirection: 'column' },
+  aiContent: { padding: '0.6rem 0.85rem', overflowX: 'auto' },
+  err: { color: 'var(--danger)', fontSize: '0.8rem', wordBreak: 'break-all' },
+} satisfies Record<string, React.CSSProperties>;

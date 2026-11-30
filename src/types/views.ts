@@ -2,14 +2,13 @@
  * UI View Types and State Management
  */
 
-import type { TreeNode, Progress, Lesson, TestResult, QAHistory } from './data';
+import type { TreeNode, Progress, Lesson, QAHistory } from './data';
 import type { AIModel, AIProviderType } from './ai';
 
 // View mode enum
 export enum ViewMode {
   TREE = 'tree',
   LEARNING = 'learning',
-  TEST = 'test',
   SETTINGS = 'settings',
   DASHBOARD = 'dashboard',
 }
@@ -45,19 +44,6 @@ export interface LearningViewState {
   showNotes: boolean;
   selectedText: string | null;
   annotations: Annotation[];
-}
-
-// Test/Quiz view state
-export interface TestViewState {
-  testId: string | null;
-  nodeId: string | null;
-  currentQuestionIndex: number;
-  userAnswers: (number | string | null)[];
-  timeElapsed: number;
-  timeLimit?: number;
-  isSubmitted: boolean;
-  currentResult?: TestResult;
-  showFeedback: boolean;
 }
 
 // Q&A interaction view state
@@ -115,7 +101,6 @@ export interface UIState {
   // View-specific states
   treeView: TreeViewState;
   learningView: LearningViewState;
-  testView: TestViewState;
   qaView: QAViewState;
   settingsView: SettingsViewState;
   dashboardView: DashboardViewState;
@@ -222,7 +207,7 @@ export interface StreamingState {
   isStreaming: boolean;
   content: string;
   tokensUsed: number;
-  contentType: 'lesson' | 'qa' | 'test' | 'tree';
+  contentType: 'lesson' | 'qa' | 'tree';
   startTime?: Date;
   estimatedTimeRemaining?: number;
   progress?: number; // 0-100
@@ -249,7 +234,7 @@ export interface SearchState {
 
 export interface SearchResult {
   id: string;
-  type: 'node' | 'lesson' | 'test' | 'qa';
+  type: 'node' | 'lesson' | 'qa';
   title: string;
   snippet: string;
   relevance: number;
@@ -268,5 +253,5 @@ export interface KeyboardShortcut {
   key: string; // e.g., "ctrl+s", "cmd+enter"
   description: string;
   action: () => void;
-  context?: 'global' | 'editor' | 'tree' | 'test';
+  context?: 'global' | 'editor' | 'tree';
 }

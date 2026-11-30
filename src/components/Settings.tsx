@@ -1,158 +1,186 @@
-import { useEffect, useState } from 'react';
-import { listModels, WEB_SEARCH } from '../lib/ai';
-import type { Provider } from '../lib/ai';
+import { useState, useSyncExternalStore } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
+import { openConfigFile } from '../lib/configFile';
+import {
+  createModelGroup, deleteModelGroup, getModelProfiles, type ModelGroup,
+} from '../lib/modelProfiles';
+import {
+  getAppearance, getTreeWheelMode, setAppearance, setTreeWheelMode, subscribe,
+} from '../lib/userData';
+import ConnectionStatus from './ConnectionStatus';
+import ModelGroupEditor from './ModelGroupEditor';
+import SettingsIcon from './SettingsIcon';
+import { Squircle, SquircleControl } from './Squircle';
+import './Settings.css';
 
-const PROVIDERS: { id: Provider; label: string }[] = [
-  { id: 'claude', label: 'Claude' },
-  { id: 'openai', label: 'OpenAI' },
-  { id: 'deepseek', label: 'DeepSeek' },
-];
+const modelKeywords = '模型设置 分组 API 密钥 接口 协议 地址 model key 重试 模型目录 添加分组';
+const desktopWheelShortcut = isTauri();
+const appearanceChoices = [
+  { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }, { value: 'system', label: '跟随系统' },
+] as const;
 
-const load = (p: Provider) => ({
-  apiKey: localStorage.getItem('apiKey_' + p) || '',
-  model: localStorage.getItem('model_' + p) || '',
-  useBase: localStorage.getItem('useBaseUrl_' + p) === '1',
-  baseUrl: localStorage.getItem('baseUrl_' + p) || '',
-});
+function matches(text: string, terms: string[]) {
+  return terms.every(term => text.toLowerCase().includes(term));
+}
+
+function matchesSearch(group: ModelGroup, terms: string[]) {
+  const text = [
+    group.name, group.provider, group.baseUrl, modelKeywords,
+    ...group.models.flatMap(model => [model.id, model.name]),
+    group.provider !== 'deepseek' ? '联网搜索 web search' : '',
+  ].join(' ');
+  return matches(text, terms);
+}
 
 export default function Settings({ onBack }: { onBack: () => void }) {
-  const initial = (localStorage.getItem('provider') as Provider) || 'claude';
-  const [provider, setProvider] = useState<Provider>(initial);
-  const [apiKey, setApiKey] = useState(() => load(initial).apiKey);
-  const [model, setModel] = useState(() => load(initial).model);
-  const [useBase, setUseBase] = useState(() => load(initial).useBase);
-  const [baseUrl, setBaseUrl] = useState(() => load(initial).baseUrl);
-  const [webSearch, setWebSearch] = useState(() => localStorage.getItem('webSearch') === '1');
-  const [models, setModels] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState('');
-  const [saved, setSaved] = useState(false);
+  const { groups } = useSyncExternalStore(subscribe, getModelProfiles);
+  const [section, setSection] = useState<'models' | 'preferences'>('models');
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState('');
+  const [newGroup, setNewGroup] = useState<ModelGroup>();
+  const [removing, setRemoving] = useState('');
+  const [error, setError] = useState('');
+  const searching = Boolean(query.trim());
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  const shown = groups.filter(group => matchesSearch(group, terms));
+  if (newGroup && !shown.some(group => group.id === newGroup.id)) shown.push(newGroup);
+  const showAppearance = matches('偏好 外观 浅色 深色 跟随系统 主题 appearance theme', terms);
+  const showWheel = matches('偏好 树视图的滚轮功能 缩放 上下滚动' + (desktopWheelShortcut ? ' Ctrl+滚轮' : ''), terms);
+  const showModels = searching ? shown.length > 0 || matches(modelKeywords, terms) : section === 'models';
+  const showPreferences = searching ? showAppearance || showWheel : section === 'preferences';
 
-  // 填好 Key（以及自定义地址）后自动拉取模型列表
-  useEffect(() => {
-    const key = apiKey.trim();
-    const base = useBase ? baseUrl.trim() : '';
-    setModels([]);
-    setErr('');
-    if (!key || (useBase && !base)) return;
-    let alive = true;
-    const t = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const list = await listModels(provider, key, base);
-        if (!alive) return;
-        setModels(list);
-        setModel((m) => (m && list.includes(m) ? m : list[0] || m));
-      } catch (e) {
-        if (alive) setErr(e instanceof Error ? e.message : String(e));
-      } finally {
-        if (alive) setLoading(false);
-      }
-    }, 500);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-      setLoading(false);
-    };
-  }, [provider, apiKey, useBase, baseUrl]);
+  function selectSection(next: typeof section) {
+    setSection(next);
+    setQuery('');
+  }
 
-  const edit = <T,>(set: (v: T) => void) => (v: T) => { set(v); setSaved(false); };
-
-  const switchProvider = (p: Provider) => {
-    const v = load(p);
-    setProvider(p);
-    setApiKey(v.apiKey);
-    setModel(v.model);
-    setUseBase(v.useBase);
-    setBaseUrl(v.baseUrl);
-    setSaved(false);
-  };
-
-  const save = () => {
-    localStorage.setItem('provider', provider);
-    localStorage.setItem('apiKey_' + provider, apiKey.trim());
-    localStorage.setItem('model_' + provider, model.trim());
-    localStorage.setItem('useBaseUrl_' + provider, useBase ? '1' : '0');
-    localStorage.setItem('baseUrl_' + provider, baseUrl.trim());
-    localStorage.setItem('webSearch', webSearch ? '1' : '0');
-    setSaved(true);
-  };
-
-  const canSave = !!apiKey.trim() && !!model.trim() && (!useBase || !!baseUrl.trim());
+  function editGroup(id: string) {
+    setEditing(id);
+    if (newGroup?.id !== id) setNewGroup(undefined);
+    setRemoving('');
+    setError('');
+  }
+  function addGroup() {
+    const group = createModelGroup();
+    selectSection('models');
+    setNewGroup(group);
+    setEditing(group.id);
+    setRemoving('');
+    setError('');
+  }
+  function closeGroup(id: string) {
+    setEditing(current => current === id ? '' : current);
+    setNewGroup(current => current?.id === id ? undefined : current);
+  }
+  async function removeGroup(id: string) {
+    try {
+      await deleteModelGroup(id);
+      closeGroup(id);
+      setRemoving('');
+    } catch (e) { setError(e instanceof Error ? e.message : '删除失败。'); }
+  }
 
   return (
-    <div style={s.page}>
-      <div style={s.bar}>
-        <button style={s.back} onClick={onBack}>← 返回</button>
-        <span style={s.title}>设置</span>
-        <span style={{ width: 60 }} />
+    <Squircle radius={34} className="settings-page">
+      <header className="settings-titlebar">
+        <h1 id="settings-title">设置</h1>
+        <Squircle as="button" type="button" className="settings-btn" onClick={() => {
+          setError('');
+          void openConfigFile().catch(e => setError(e instanceof Error ? e.message : '无法打开配置文件。'));
+        }}>打开配置文件</Squircle>
+        <Squircle as="button" type="button" className="icon-btn" aria-label="关闭设置" onClick={onBack}>
+          <SettingsIcon name="close" size={14} />
+        </Squircle>
+      </header>
+      <aside className="settings-dock">
+        <Squircle as="label" data-sq-control="" className="settings-search"><SettingsIcon name="search" size={15} />
+          <input type="search" aria-label="搜索设置" placeholder="搜索设置" value={query}
+            onChange={e => setQuery(e.target.value)} />
+        </Squircle>
+        <nav aria-label="设置栏目">
+          <Squircle as="button" type="button" className="sidebar-nav-item"
+            aria-current={showModels && !showPreferences ? 'page' : undefined} onClick={() => selectSection('models')}>
+            <SettingsIcon name="models" />模型
+          </Squircle>
+          <Squircle as="button" type="button" className="sidebar-nav-item"
+            aria-current={showPreferences && !showModels ? 'page' : undefined} onClick={() => selectSection('preferences')}>
+            <SettingsIcon name="preferences" />偏好
+          </Squircle>
+        </nav>
+      </aside>
+      <div className="settings-content">
+        {error && <p role="alert" className="settings-error">{error}</p>}
+        <section aria-label="模型设置" hidden={!showModels} className="settings-section">
+          <h2>模型</h2>
+          <div className="settings-group-list">
+            {shown.map(group => {
+              const isNew = newGroup?.id === group.id;
+              const isEditing = editing === group.id;
+              return (
+                <Squircle as="article" radius={24} className="settings-card" key={group.id} aria-label={group.name || '新建分组'}>
+                  <header className="settings-card-head">
+                    <span className="settings-card-name">{group.name || '新建分组'}</span>
+                    {!isNew && <ConnectionStatus provider={group.provider} apiKey={group.apiKey} baseUrl={group.baseUrl} />}
+                    {!isNew && <div className="settings-card-actions">
+                      {removing === group.id ? <>
+                        <Squircle as="button" type="button" className="settings-btn" onClick={() => setRemoving('')}>取消</Squircle>
+                        <Squircle as="button" type="button" className="settings-btn danger" onClick={() => void removeGroup(group.id)}>确认删除</Squircle>
+                      </> : <>
+                        <Squircle as="button" type="button" aria-expanded={isEditing} className="settings-btn"
+                          onClick={() => editGroup(isEditing ? '' : group.id)}>编辑</Squircle>
+                        <Squircle as="button" type="button" className="settings-btn danger"
+                          onClick={() => setRemoving(group.id)}>删除</Squircle>
+                      </>}
+                    </div>}
+                  </header>
+                  {isEditing && <ModelGroupEditor group={group} isNew={isNew} onClose={() => closeGroup(group.id)} />}
+                </Squircle>
+              );
+            })}
+            {!newGroup && <Squircle as="button" type="button" className="settings-btn settings-add-group" onClick={addGroup}>
+              <SettingsIcon name="plus" size={13} />添加分组
+            </Squircle>}
+          </div>
+        </section>
+        {showPreferences && <Preferences showAppearance={showAppearance} showWheel={showWheel} />}
+        {!showModels && !showPreferences && <p role="status" className="settings-empty">没有找到匹配的设置</p>}
       </div>
-      <div style={s.body}>
-        <label style={s.label}>模型厂商</label>
-        <select style={s.field} value={provider} onChange={(e) => switchProvider(e.target.value as Provider)}>
-          {PROVIDERS.map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
-          ))}
-        </select>
-
-        <label style={s.label}>API Key</label>
-        <input style={s.field} type="password" value={apiKey} onChange={(e) => edit(setApiKey)(e.target.value)} />
-
-        <label style={s.check}>
-          <input type="checkbox" checked={useBase} onChange={(e) => edit(setUseBase)(e.target.checked)} />
-          自定义接口地址
-        </label>
-        {useBase && (
-          <input
-            style={s.field}
-            value={baseUrl}
-            placeholder="https://example.com/v1"
-            onChange={(e) => edit(setBaseUrl)(e.target.value)}
-          />
-        )}
-
-        <label style={s.label}>模型</label>
-        {models.length > 0 ? (
-          <select style={s.field} value={model} onChange={(e) => edit(setModel)(e.target.value)}>
-            {models.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
-        ) : (
-          <input
-            style={s.field}
-            value={model}
-            disabled={loading}
-            placeholder={loading ? '正在获取模型…' : apiKey.trim() ? '未获取到列表，可手动填写' : '先填写 API Key'}
-            onChange={(e) => edit(setModel)(e.target.value)}
-          />
-        )}
-        {err && <div style={s.err}>{err}</div>}
-
-        {WEB_SEARCH[provider] && (
-          <label style={s.check}>
-            <input type="checkbox" checked={webSearch} onChange={(e) => edit(setWebSearch)(e.target.checked)} />
-            联网搜索
-          </label>
-        )}
-
-        <button style={{ ...s.save, opacity: canSave ? 1 : 0.4 }} disabled={!canSave} onClick={save}>
-          {saved ? '已保存' : '保存'}
-        </button>
-      </div>
-    </div>
+    </Squircle>
   );
 }
 
-const s: Record<string, React.CSSProperties> = {
-  page: { minHeight: '100vh', background: '#fff' },
-  bar: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.5rem', borderBottom: '1px solid #f0f0f0' },
-  back: { border: 'none', background: 'transparent', color: '#555', cursor: 'pointer', fontSize: '0.875rem' },
-  title: { fontSize: '1rem', fontWeight: 600 },
-  body: { maxWidth: 480, margin: '0 auto', padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' },
-  label: { fontSize: '0.8rem', fontWeight: 600, marginTop: '0.75rem' },
-  field: { padding: '0.7rem', fontSize: '0.875rem', border: '1px solid #e0e0e0', borderRadius: 8, width: '100%' },
-  err: { color: '#d33', fontSize: '0.8rem', wordBreak: 'break-all' },
-  check: { display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.875rem', marginTop: '0.75rem', cursor: 'pointer' },
-  save: { marginTop: '1.5rem', padding: '0.75rem', fontSize: '0.875rem', fontWeight: 600, color: '#fff', background: '#000', border: 'none', borderRadius: 8, cursor: 'pointer' },
-};
+function Preferences({ showAppearance, showWheel }: { showAppearance: boolean; showWheel: boolean }) {
+  const appearance = useSyncExternalStore(subscribe, getAppearance);
+  const wheelMode = useSyncExternalStore(subscribe, getTreeWheelMode);
+  return (
+    <section className="settings-section" aria-label="偏好">
+      {showAppearance && <fieldset className="appearance-field">
+        <legend>外观</legend>
+        <div className="appearance-choices">
+          {appearanceChoices.map(({ value, label }) => (
+            <Squircle as="label" key={value} radius={20} className="appearance-choice">
+              <input type="radio" name="appearance" value={value} checked={appearance === value}
+                onChange={() => setAppearance(value)} />
+              <SettingsIcon name={value} />
+              {label}
+            </Squircle>
+          ))}
+        </div>
+      </fieldset>}
+      {showWheel && <div className="preference-row">
+        <div>
+          <label htmlFor="tree-wheel-mode">树视图的滚轮功能</label>
+          {desktopWheelShortcut && <p id="tree-wheel-hint">Ctrl+滚轮可进行{wheelMode === 'zoom' ? '上下滚动' : '缩放'}</p>}
+        </div>
+        <SquircleControl className="preference-select">
+          <select id="tree-wheel-mode" aria-describedby={desktopWheelShortcut ? 'tree-wheel-hint' : undefined} value={wheelMode}
+            onChange={e => setTreeWheelMode(e.target.value === 'scroll' ? 'scroll' : 'zoom')}>
+            <option value="zoom">缩放</option>
+            <option value="scroll">上下滚动</option>
+          </select>
+          <SettingsIcon name="down" size={13} />
+        </SquircleControl>
+      </div>}
+    </section>
+  );
+}

@@ -1,16 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { chat } from '../lib/ai';
 import type { TreeNode } from '../lib/ai';
 import type { LessonState, Note } from '../lib/store';
 import { NOTE_COLORS } from '../lib/store';
-import { characterAt, offsetsOf, rangeFor } from '../lib/highlight';
+import { offsetsOf, rangeFor } from '../lib/highlight';
 import Markdown from './Markdown';
 import NoteColors from './NoteColors';
-import Underlines from './Underlines';
+import { SMALL_CONTROL_RADIUS } from '../lib/uiTokens';
+import { Squircle } from './Squircle';
+import NoteLayer, { type NoteLayerHandle } from './NoteLayer';
 
 const SYSTEM = '你是耐心的老师，用中文一步一步讲解。每次只讲一小步（150到300字），讲完就停下，不要提前讲后面的内容，也不要问问题。可以使用 Markdown 排版，数学公式用 $...$（行内）或 $$...$$（独立成行）。如果这是最后一步，请在末尾单独一行写 [完成]。';
 const DONE = '[完成]';
+const EMPTY_STEPS: string[] = [];
+const NOTE_MENU_INSET = 5;
+const NOTE_ACTION_RADIUS = SMALL_CONTROL_RADIUS - NOTE_MENU_INSET;
+const noteMenuSurface = { radius: SMALL_CONTROL_RADIUS, style: { '--sq-menu-inset': NOTE_MENU_INSET + 'px' } };
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+interface PendingStep {
+  base: string[];
+  text: string;
+  previousLabel?: string;
+  stage: 'entering' | 'waiting' | 'reading';
+  finished: boolean;
+}
 
 export interface Anchor { start: number; end: number }
 
@@ -37,27 +52,34 @@ interface Props {
   onAddNote: (note: Note) => void;
   onUpdateNote: (id: string, patch: Partial<Note>) => void;
   onDeleteNote: (id: string) => void;
-  onQuiz: (context: string) => void;
+  onToggleComplete: () => void;
 }
 
 export default function Lesson(p: Props) {
-  const [steps, setSteps] = useState<string[]>(p.state?.steps || []);
-  const [done, setDone] = useState(!!p.state?.done);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<PendingStep | null>(null);
   const [err, setErr] = useState('');
+  const saved = p.state?.steps ?? EMPTY_STEPS;
+  const done = !!p.state?.done;
+  const requestedStep = useRef(false);
+  const phase = pending?.stage === 'reading' && !pending.text ? 'waiting'
+    : pending?.stage === 'waiting' && (pending.text || pending.finished) ? 'hiding'
+    : pending?.stage ?? (requestedStep.current ? 'ready' : 'initial');
+  const base = pending?.base ?? saved;
+  const visibleText = phase === 'reading' ? pending?.text : '';
+  const steps = useMemo(() => visibleText ? [...base, visibleText] : base, [base, visibleText]);
+  const waiting = !!pending || (!saved.length && !done && !err);
   const [menu, setMenu] = useState<NoteMenu | null>(null);
   const [resizing, setResizing] = useState<string | null>(null);
-  const [hovered, setHovered] = useState<Note | null>(null);
+  const noteLayer = useRef<NoteLayerHandle>(null);
   const popup = useRef<HTMLDivElement>(null);
   const activeNote = menu?.note;
   // Recolor an existing highlight when the selection covers exactly the same text.
   const colorTarget = activeNote ?? (menu && p.notes.find(note =>
     note.type !== 'underline' && note.start === menu.anchor.start && note.end === menu.anchor.end));
-  const history = useRef(p.state?.history || []);
-  const started = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const previousSteps = useRef(steps);
   const context = () => steps.join('\n\n');
   const closeMenu = () => {
     setMenu(null);
@@ -65,43 +87,49 @@ export default function Lesson(p: Props) {
   };
 
   const next = async () => {
-    if (busy || done) return;
-    setBusy(true);
+    if (pending || done) return;
+    requestedStep.current = true;
+    setPending({ base: saved, text: '', stage: reducedMotion() ? 'reading' : 'entering', finished: false,
+      previousLabel: err ? '重试' : saved.length ? '继续' : undefined });
     setErr('');
-    const first = history.current.length === 0;
+    const history = p.state?.history ?? [];
+    const first = history.length === 0;
     const ask = first
       ? '请开始讲解「' + p.node.title + '」（' + p.node.summary + '）。所属主题：' + p.topic + '。'
       : '继续下一步。';
-    const h = [...history.current, { role: 'user' as const, content: ask }];
-    const base = steps;
-    setSteps([...base, '']);
+    const h = [...history, { role: 'user' as const, content: ask }];
     try {
-      const full = await chat(SYSTEM, h, (_c, f) => setSteps([...base, f.replace(DONE, '').trim()]));
+      const full = await chat(SYSTEM, h, (_chunk, text) => {
+        setPending(step => step && { ...step, text: text.replace(DONE, '').trim() });
+      });
       const clean = full.replace(DONE, '').trim();
-      const fin = full.includes(DONE);
-      history.current = [...h, { role: 'assistant', content: full }];
-      const ns = [...base, clean];
-      setSteps(ns);
-      setDone(fin);
-      p.onState({ steps: ns, history: history.current, done: fin });
+      p.onState({ steps: [...saved, clean], history: [...h, { role: 'assistant', content: full }], done: full.includes(DONE) });
     } catch (e) {
-      setSteps(base);
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setPending(step => step && step.stage !== 'reading' ? { ...step, finished: true } : null);
+    }
+  };
+
+  // Network replies may arrive before either animation finishes.
+  const advance = (event: React.AnimationEvent) => {
+    if (event.animationName === 'lesson-label-in') {
+      setPending(step => step?.stage === 'entering' ? { ...step, stage: 'waiting' } : step);
+    } else if (event.animationName === 'lesson-control-out' && event.target === event.currentTarget) {
+      setPending(step => step && !step.finished ? { ...step, stage: 'reading' } : null);
     }
   };
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (steps.length === 0) next();
+    if (!requestedStep.current && steps.length === 0) next();
   }, []);
 
   useEffect(() => {
-    if (!busy) return;
-    end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [steps, busy]);
+    if (steps !== previousSteps.current) {
+      end.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'end' });
+      previousSteps.current = steps;
+    }
+  }, [steps]);
 
   // 容器宽度变化（如提问侧栏开关）导致文字重新换行时，让视口顶部那行文字保持原位，避免上下偏行
   useEffect(() => {
@@ -149,17 +177,6 @@ export default function Lesson(p: Props) {
     return () => groups.forEach((_, key) => CSS.highlights.delete(key));
   }, [p.notes, steps]);
 
-  useLayoutEffect(() => {
-    if (!hovered || hovered.type === 'underline' || !p.notes.includes(hovered) || !body.current || !CSS.highlights || typeof Highlight === 'undefined') return;
-    const range = rangeFor(body.current, hovered.start, hovered.end);
-    if (!range) return;
-    const key = highlightName(hovered) + '-hover';
-    const group = new Highlight(range);
-    group.priority = 1;
-    CSS.highlights.set(key, group);
-    return () => { CSS.highlights.delete(key); };
-  }, [hovered, p.notes, steps]);
-
   // Position the portal in viewport coordinates, including when the lesson is animated.
   useLayoutEffect(() => {
     if (!menu || !popup.current) return;
@@ -194,24 +211,6 @@ export default function Lesson(p: Props) {
     };
   }, [menu, resizing]);
 
-  const noteAt = (event: React.MouseEvent) => {
-    if (!body.current || !p.notes.length) return null;
-    const hit = characterAt(body.current, event.clientX, event.clientY);
-    if (!hit) return null;
-    const { offset, rect } = hit;
-    const matches: Partial<Record<'highlight' | 'underline', Note>> = {};
-    for (const note of p.notes) {
-      if (offset < note.start || offset >= note.end) continue;
-      const type = note.type ?? 'highlight';
-      const previous = matches[type];
-      if (!previous || note.end - note.start < previous.end - previous.start) matches[type] = note;
-    }
-    const inUnderlineBand = event.clientY >= rect.bottom - rect.height * 0.3;
-    return inUnderlineBand
-      ? matches.underline ?? matches.highlight ?? null
-      : matches.highlight ?? matches.underline ?? null;
-  };
-
   const openMenu = (event: React.MouseEvent | React.KeyboardEvent) => {
     const root = body.current;
     const selection = window.getSelection();
@@ -236,7 +235,7 @@ export default function Lesson(p: Props) {
       return;
     }
     if ('clientX' in event && event.button === 0) {
-      const note = noteAt(event);
+      const note = noteLayer.current?.noteAt(event.clientX, event.clientY);
       if (note) setMenu({ note, anchor: note, quote: note.quote, x: event.clientX, top: event.clientY, bottom: event.clientY });
     }
   };
@@ -251,24 +250,26 @@ export default function Lesson(p: Props) {
             className="lesson-text"
             onMouseUp={openMenu}
             onKeyUp={(event) => { if (event.key === 'Shift') openMenu(event); }}
-            onMouseMove={(event) => setHovered(event.buttons ? null : noteAt(event))}
-            onMouseLeave={() => setHovered(null)}
           >
             {steps.map((t, i) => (
               <div key={i} className='md' style={s.step}>
-                {t ? <Markdown text={t} /> : '…'}
+                <Markdown text={t} streaming={!!pending && i === base.length} />
               </div>
             ))}
-            <Underlines notes={p.notes} steps={steps} hovered={hovered} />
+            <NoteLayer ref={noteLayer} notes={p.notes} steps={steps} />
           </div>
-          {err && <div style={s.err}>{err}</div>}
-          <div style={s.actions}>
-            {done ? (
-              <button style={s.btn} onClick={() => p.onQuiz(context())}>开始考核</button>
+          {err && !pending && <div style={s.err}>{err}</div>}
+          <div style={s.actions} className="lesson-actions" data-phase={phase} onAnimationEnd={advance}
+            aria-hidden={phase === 'reading' || undefined}>
+            {done && !pending ? (
+              <Squircle as="button" type="button" className="chapter-box" aria-pressed={!!p.state?.completed} onClick={p.onToggleComplete}>
+                完成此章节
+              </Squircle>
             ) : (
-              <button style={s.btn} disabled={busy} onClick={next}>
-                {err ? '重试' : busy ? '讲解中…' : '继续'}
-              </button>
+              <Squircle as="button" fill="var(--strong)" type="button" className="lesson-next" style={s.btn} disabled={waiting} onClick={next}>
+                {phase === 'entering' && pending?.previousLabel && <span className="lesson-label-old" aria-hidden="true">{pending.previousLabel}</span>}
+                <span className="lesson-label">{waiting ? '讲解中…' : err ? '重试' : '继续'}</span>
+              </Squircle>
             )}
           </div>
           <div ref={end} />
@@ -276,7 +277,8 @@ export default function Lesson(p: Props) {
       </div>
 
       {menu && createPortal(
-        <div
+        <Squircle
+          {...noteMenuSurface}
           ref={popup}
           className="note-menu"
           role="group"
@@ -301,38 +303,38 @@ export default function Lesson(p: Props) {
               closeMenu();
             }} />
           )}
-          <button className="note-action" onClick={() => {
+          <Squircle as="button" radius={NOTE_ACTION_RADIUS} className="note-action" onClick={() => {
             p.onAsk(menu.quote, context(), menu.anchor, activeNote);
             closeMenu();
-          }}>{activeNote?.msgs.length ? '打开对话' : '进一步提问'}</button>
+          }}>{activeNote?.msgs.length ? '打开对话' : '进一步提问'}</Squircle>
           {activeNote && <>
-            <button className="note-action" onClick={() => {
+            <Squircle as="button" radius={NOTE_ACTION_RADIUS} className="note-action" onClick={() => {
               setResizing(activeNote.id);
               closeMenu();
-            }}>调整范围</button>
-            <button className="note-action note-delete" onClick={() => {
+            }}>调整范围</Squircle>
+            <Squircle as="button" radius={NOTE_ACTION_RADIUS} className="note-action note-delete" onClick={() => {
               const message = activeNote.msgs.length ? '删除这条批注和保存的对话？' : '删除这条批注？';
               if (window.confirm(message)) p.onDeleteNote(activeNote.id);
               closeMenu();
-            }}>删除</button>
+            }}>删除</Squircle>
           </>}
-        </div>,
+        </Squircle>,
         document.body
       )}
-      {resizing && <div className="note-resize" role="status">重新选择标记范围
-        <button className="note-action" onClick={() => setResizing(null)}>取消</button>
-      </div>}
+      {resizing && <Squircle {...noteMenuSurface} className="note-resize" role="status">重新选择标记范围
+        <Squircle as="button" radius={NOTE_ACTION_RADIUS} className="note-action" onClick={() => setResizing(null)}>取消</Squircle>
+      </Squircle>}
     </div>
   );
 }
 
-const s: Record<string, React.CSSProperties> = {
+const s = {
   wrap: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%' },
   scroll: { flex: 1, overflowY: 'auto', scrollbarGutter: 'stable', padding: '2rem 1.5rem' },
   col: { maxWidth: 680, margin: '0 auto' },
   h1: { fontSize: '1.5rem', fontWeight: 600, margin: '0 0 1.5rem' },
   step: { margin: '0 0 1.25rem' },
-  err: { color: '#d33', fontSize: '0.85rem', margin: '0.5rem 0', wordBreak: 'break-all' },
+  err: { color: 'var(--danger)', fontSize: '0.85rem', margin: '0.5rem 0', wordBreak: 'break-all' },
   actions: { margin: '1rem 0 3rem' },
-  btn: { padding: '0.6rem 1.4rem', fontSize: '0.875rem', fontWeight: 600, color: '#fff', background: '#000', border: 'none', borderRadius: 8, cursor: 'pointer' },
-};
+  btn: { padding: '0.6rem 1.4rem', fontSize: '0.875rem', fontWeight: 600, color: 'var(--on-strong)', border: 'none', cursor: 'pointer' },
+} satisfies Record<string, React.CSSProperties>;

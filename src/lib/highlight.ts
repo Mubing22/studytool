@@ -32,26 +32,3 @@ export function rangeFor(root: HTMLElement, start: number, end: number): Range |
   }
   return null;
 }
-
-/** Find the character and its rendered bounds under the pointer. Caret APIs alone
- * snap to nearby text even when the pointer is over an empty part of the line. */
-export function characterAt(root: HTMLElement, x: number, y: number) {
-  const caret = document.caretPositionFromPoint?.(x, y);
-  const fallback = caret ? null : document.caretRangeFromPoint?.(x, y);
-  const node = caret?.offsetNode ?? fallback?.startContainer;
-  const offset = caret?.offset ?? fallback?.startOffset;
-  if (!(node instanceof Text) || offset == null || !root.contains(node)) return null;
-
-  const glyph = document.createRange();
-  for (const index of [offset, offset - 1]) {
-    if (index < 0 || index >= node.length) continue;
-    glyph.setStart(node, index);
-    glyph.setEnd(node, index + 1);
-    for (const rect of glyph.getClientRects()) {
-      if (x >= rect.left && x < rect.right && y >= rect.top && y <= rect.bottom) {
-        return { offset: offsetsOf(root, glyph).start, rect };
-      }
-    }
-  }
-  return null;
-}

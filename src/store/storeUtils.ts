@@ -40,7 +40,6 @@ export const exportStoreData = () => {
     },
     progress: {
       progressMap: Array.from(progress.progressMap.entries()),
-      testResults: Array.from(progress.testResults.entries()),
     },
     settings: {
       selectedProvider: settings.selectedProvider,

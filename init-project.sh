@@ -67,6 +67,7 @@ EOF
 # Create main App component structure
 cat > src/App.jsx << 'EOF'
 import './styles/globals.css';
+import { Squircle } from './components/Squircle';
 
 export default function App() {
   return (
@@ -81,11 +82,11 @@ export default function App() {
           </p>
         </header>
 
-        <main className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-8">
+        <Squircle as="main" radius={8} className="p-8 [--sq-fill:white] dark:[--sq-fill:#1f2937] [--sq-shadow:drop-shadow(0_10px_7.5px_rgb(0_0_0_/_0.1))_drop-shadow(0_4px_3px_rgb(0_0_0_/_0.1))]">
           <p className="text-center text-gray-600 dark:text-gray-300">
             Welcome to StudyTool. Start by configuring your AI provider.
           </p>
-        </main>
+        </Squircle>
       </div>
     </div>
   );

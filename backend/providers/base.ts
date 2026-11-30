@@ -3,7 +3,7 @@
  * Supports Claude, OpenAI, and Deepseek
  */
 
-import { TreeNode, TestQuestion } from '../../src/types'
+import { TreeNode } from '../../src/types'
 
 export interface TreeStructure {
   nodes: TreeNode[]
@@ -13,12 +13,6 @@ export interface LessonContext {
   topic: string
   description: string
   nodeId: string
-}
-
-export interface Evaluation {
-  score: number
-  feedback: string
-  passed: boolean
 }
 
 export interface ProviderConfig {
@@ -58,23 +52,6 @@ export interface IAIProvider {
     context: LessonContext,
     history?: Array<{ q: string; a: string }>
   ): AsyncGenerator<string>
-
-  /**
-   * Generate test questions for a topic
-   */
-  generateTests(
-    nodeId: string,
-    difficulty: 1 | 2 | 3,
-    topic: string
-  ): Promise<TestQuestion[]>
-
-  /**
-   * Evaluate user's answer to a test question
-   */
-  evaluateAnswer(
-    question: TestQuestion,
-    userAnswer: string | number
-  ): Promise<Evaluation>
 
   /**
    * Validate API key
@@ -168,15 +145,6 @@ export abstract class BaseAIProvider implements IAIProvider {
     context: LessonContext,
     history?: Array<{ q: string; a: string }>
   ): AsyncGenerator<string>
-  abstract generateTests(
-    nodeId: string,
-    difficulty: 1 | 2 | 3,
-    topic: string
-  ): Promise<TestQuestion[]>
-  abstract evaluateAnswer(
-    question: TestQuestion,
-    userAnswer: string | number
-  ): Promise<Evaluation>
   abstract validateApiKey(): Promise<boolean>
 
   getCostTracker(): CostTracker {

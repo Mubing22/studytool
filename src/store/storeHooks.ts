@@ -136,9 +136,6 @@ export const useProgressActions = () => {
   return useProgressStore((state) => ({
     updateProgress: state.updateProgress,
     getProgress: state.getProgress,
-    addTestResult: state.addTestResult,
-    getTestResults: state.getTestResults,
-    setStars: state.setStars,
     addNote: state.addNote,
     recordTimeSpent: state.recordTimeSpent,
     getTimeSpent: state.getTimeSpent,

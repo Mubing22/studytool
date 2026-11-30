@@ -8,7 +8,6 @@ export {
   ProviderConfig,
   TreeStructure,
   LessonContext,
-  Evaluation,
   CostTracker,
 } from './base'
 

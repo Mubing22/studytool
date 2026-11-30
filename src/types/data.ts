@@ -25,13 +25,6 @@ export enum ProgressStatus {
   COMPLETED = 'completed',
 }
 
-// Test question type enum
-export enum TestQuestionType {
-  MCQ = 'mcq',
-  SHORT_ANSWER = 'short_answer',
-  ESSAY = 'essay',
-}
-
 // Tree node structure
 export interface TreeNode {
   id: string;
@@ -89,54 +82,7 @@ export interface Progress {
   timeSpentMs: number;
   lastAccessed: Date;
   completedAt?: Date;
-  score?: number;
   notes?: string;
-}
-
-// Test question
-export interface TestQuestion {
-  id: string;
-  question: string;
-  type: TestQuestionType;
-  options?: string[];
-  correctAnswer?: number | string;
-  explanation?: string;
-  difficulty?: DifficultyLevel;
-  keywords?: string[];
-}
-
-// Test/Quiz structure
-export interface Test {
-  id: string;
-  nodeId: string;
-  pathId: string;
-  questions: TestQuestion[];
-  difficulty: DifficultyLevel;
-  generatedAt: Date;
-  provider: AIProviderType;
-  totalPoints?: number;
-  timeLimit?: number; // seconds
-}
-
-// Test result/submission
-export interface TestResult {
-  id: string;
-  testId: string;
-  nodeId: string;
-  pathId: string;
-  userAnswers: (number | string)[];
-  scores: Record<string, number>;
-  overallScore: number;
-  passed: boolean;
-  completedAt: Date;
-  feedback?: string;
-  timeSpent?: number; // milliseconds
-  answers?: Array<{
-    questionId: string;
-    userAnswer: number | string;
-    isCorrect: boolean;
-    score: number;
-  }>;
 }
 
 // Q&A history entry
@@ -191,7 +137,6 @@ export interface PathGenerationOptions {
   topicCount?: number;
   difficulty?: DifficultyLevel;
   style?: 'structured' | 'exploratory';
-  includeTests?: boolean;
 }
 
 // Content generation request base
@@ -210,14 +155,6 @@ export interface LessonGenerationRequest extends ContentGenerationRequest {
   style?: 'detailed' | 'concise' | 'practical';
 }
 
-// Test generation options
-export interface TestGenerationRequest extends ContentGenerationRequest {
-  difficulty: DifficultyLevel;
-  questionCount?: number;
-  questionTypes?: TestQuestionType[];
-  timeLimit?: number;
-}
-
 // Q&A request
 export interface QARequest {
   question: string;
@@ -234,7 +171,7 @@ export interface ActivityLog {
   pathId: string;
   nodeId?: string;
   userId?: string;
-  action: 'view' | 'edit' | 'complete' | 'test' | 'qa';
+  action: 'view' | 'edit' | 'complete' | 'qa';
   timestamp: Date;
   metadata?: Record<string, any>;
 }
@@ -245,7 +182,6 @@ export interface PathStatistics {
   totalNodes: number;
   completedNodes: number;
   completionPercentage: number;
-  averageScore?: number;
   timeSpentMs: number;
   lastAccessed: Date;
   nodeStatistics: NodeStatistic[];
@@ -255,7 +191,5 @@ export interface NodeStatistic {
   nodeId: string;
   timeSpentMs: number;
   status: ProgressStatus;
-  score?: number;
-  testAttemppts?: number;
   qaCount?: number;
 }

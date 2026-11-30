@@ -9,10 +9,9 @@ import {
   ProviderConfig,
   TreeStructure,
   LessonContext,
-  Evaluation,
   IAIProvider,
 } from './base'
-import { TestQuestion, TreeNode } from '../../src/types'
+import { TreeNode } from '../../src/types'
 
 export interface DeepseekConfig extends ProviderConfig {
   model?: 'v3' | 'chat'
@@ -260,110 +259,6 @@ Provide a clear, concise answer that:
       const pricing = DEEPSEEK_PRICING[this.modelKey]
       this.updateCostTracker(inputTokens, outputTokens, pricing.input, pricing.output)
     }
-  }
-
-  async generateTests(
-    nodeId: string,
-    difficulty: 1 | 2 | 3,
-    topic: string
-  ): Promise<TestQuestion[]> {
-    return this.retry(async () => {
-      const difficultyText =
-        difficulty === 1 ? 'easy' : difficulty === 2 ? 'medium' : 'hard'
-
-      const prompt = `Generate 3 ${difficultyText} test questions about: "${topic}"
-
-Return ONLY valid JSON (no markdown, no explanation):
-{
-  "questions": [
-    {
-      "id": "q1",
-      "question": "...",
-      "type": "mcq",
-      "options": ["option1", "option2", "option3", "option4"],
-      "correctAnswer": 0
-    }
-  ]
-}`
-
-      const response = await this.makeRequest({
-        model: DEEPSEEK_MODELS[this.modelKey],
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 1024,
-      })
-
-      const content = response.choices[0].message.content
-      if (!content) {
-        throw new Error('No content in response')
-      }
-
-      // Track costs
-      const pricing = DEEPSEEK_PRICING[this.modelKey]
-      this.updateCostTracker(
-        response.usage.prompt_tokens,
-        response.usage.completion_tokens,
-        pricing.input,
-        pricing.output
-      )
-
-      try {
-        const data = JSON.parse(content)
-        return data.questions
-      } catch (e) {
-        throw new Error(`Failed to parse test questions: ${e}`)
-      }
-    }, 'generateTests')
-  }
-
-  async evaluateAnswer(
-    question: TestQuestion,
-    userAnswer: string | number
-  ): Promise<Evaluation> {
-    return this.retry(async () => {
-      const prompt = `Evaluate this test answer:
-
-Question: ${question.question}
-Correct Answer: ${question.correctAnswer}
-User Answer: ${userAnswer}
-
-Return ONLY valid JSON (no explanation):
-{
-  "score": 0-100,
-  "feedback": "...",
-  "passed": true/false
-}`
-
-      const response = await this.makeRequest({
-        model: DEEPSEEK_MODELS[this.modelKey],
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 512,
-      })
-
-      const content = response.choices[0].message.content
-      if (!content) {
-        throw new Error('No content in response')
-      }
-
-      // Track costs
-      const pricing = DEEPSEEK_PRICING[this.modelKey]
-      this.updateCostTracker(
-        response.usage.prompt_tokens,
-        response.usage.completion_tokens,
-        pricing.input,
-        pricing.output
-      )
-
-      try {
-        const data = JSON.parse(content)
-        return {
-          score: data.score,
-          feedback: data.feedback,
-          passed: data.passed,
-        }
-      } catch (e) {
-        throw new Error(`Failed to parse evaluation: ${e}`)
-      }
-    }, 'evaluateAnswer')
   }
 
   private async makeRequest(payload: Record<string, any>): Promise<DeepseekResponse> {

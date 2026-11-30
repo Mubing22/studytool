@@ -7,13 +7,9 @@ import type {
   TreeNode,
   Lesson,
   Progress,
-  Test,
-  TestResult,
   QAHistory,
-  TestQuestion,
   PathGenerationOptions,
   LessonGenerationRequest,
-  TestGenerationRequest,
   QARequest,
   NodeStatistic,
   PathStatistics,
@@ -156,7 +152,6 @@ export namespace PathAPI {
     pathId: string;
     format: 'json' | 'markdown' | 'html';
     includeProgress?: boolean;
-    includeTests?: boolean;
   }
 
   export interface ExportResponse {
@@ -311,93 +306,6 @@ export namespace LessonAPI {
 }
 
 // ============================================
-// Test Endpoints
-// ============================================
-
-export namespace TestAPI {
-  export interface GenerateRequest extends TestGenerationRequest {}
-
-  export interface GenerateResponse {
-    test: Test;
-    generationTime: number;
-    tokensUsed: TokenUsage;
-  }
-
-  export interface GetRequest {
-    testId: string;
-  }
-
-  export interface GetResponse {
-    test: Test;
-  }
-
-  export interface ListByNodeRequest {
-    nodeId: string;
-  }
-
-  export interface ListByNodeResponse {
-    tests: Test[];
-    total: number;
-  }
-
-  export interface SubmitAnswersRequest {
-    testId: string;
-    answers: (number | string)[];
-    timeSpent?: number;
-  }
-
-  export interface SubmitAnswersResponse {
-    result: TestResult;
-    feedback?: string;
-  }
-
-  export interface GetResultRequest {
-    resultId: string;
-  }
-
-  export interface GetResultResponse {
-    result: TestResult;
-  }
-
-  export interface ListResultsRequest {
-    testId?: string;
-    nodeId?: string;
-    pathId?: string;
-    page?: number;
-    pageSize?: number;
-  }
-
-  export interface ListResultsResponse extends PaginatedResponse<TestResult> {}
-
-  export interface RegenerateRequest {
-    testId: string;
-    newDifficulty?: number;
-    newQuestionCount?: number;
-  }
-
-  export interface RegenerateResponse {
-    test: Test;
-  }
-
-  export interface EvaluateAnswersRequest {
-    testId: string;
-    answers: (number | string)[];
-  }
-
-  export interface EvaluateAnswersResponse {
-    scores: Record<string, number>;
-    overallScore: number;
-    passed: boolean;
-    feedback?: string;
-    detailedFeedback?: Array<{
-      questionId: string;
-      isCorrect: boolean;
-      explanation?: string;
-    }>;
-  }
-}
-
-// ============================================
 // Q&A Endpoints
 // ============================================
 
@@ -463,7 +371,6 @@ export namespace ProgressAPI {
     nodeId: string;
     status: 'not_started' | 'in_progress' | 'completed';
     timeSpentMs?: number;
-    score?: number;
   }
 
   export interface UpdateResponse {
@@ -488,11 +395,9 @@ export namespace ProgressAPI {
     completedNodes: number;
     inProgressNodes: number;
     completionPercentage: number;
-    averageScore?: number;
     nodeProgress: Array<{
       nodeId: string;
       status: string;
-      score?: number;
       timeSpentMs: number;
     }>;
   }
@@ -575,7 +480,7 @@ export namespace SearchAPI {
   export interface SearchRequest {
     query: string;
     pathId?: string;
-    type?: 'node' | 'lesson' | 'test' | 'qa';
+    type?: 'node' | 'lesson' | 'qa';
     page?: number;
     pageSize?: number;
   }
@@ -585,7 +490,7 @@ export namespace SearchAPI {
   export interface SuggestionsRequest {
     query: string;
     limit?: number;
-    type?: 'node' | 'lesson' | 'test';
+    type?: 'node' | 'lesson';
   }
 
   export interface SuggestionsResponse {

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type ViewMode = 'tree' | 'lesson' | 'test' | 'qa' | 'dashboard'
+export type ViewMode = 'tree' | 'lesson' | 'qa' | 'dashboard'
 export type LayoutSize = 'mobile' | 'tablet' | 'desktop'
 
 export interface UIStateSnapshot {

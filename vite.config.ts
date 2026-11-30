@@ -1,10 +1,13 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { userDataServer } from './backend/userDataServer'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  // Package only assets referenced by the application, never whole folders.
+  publicDir: false,
+  plugins: [react(), userDataServer(__dirname)],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
